@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Социальный блок в цифрах · демонстрация</title>
+  <meta name="description" content="Демонстрация дашборда о пенсиях, пособиях и социальных выплатах. Все числа на сайте условные.">
+  <meta name="theme-color" content="#08130f">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://forsakenflame.github.io/socblock/">
+  <meta property="og:title" content="Социальный блок в цифрах · Әлеуметтік блок сандармен">
+  <meta property="og:description" content="Демонстрация дашборда. Все числа условные.">
+  <meta property="og:image" content="https://forsakenflame.github.io/socblock/img/og.jpg?v=2">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=34">
+</head>
+<body>
+  <a class="skip" href="#overview" data-i18n="nav_overview">Обзор</a>
+
+  <header class="bar" id="bar">
+    <a class="brand" href="#overview" data-nav aria-label="Центральный филиал">
+      <span class="brand__mark"><img src="img/gk-logo.png" width="96" height="96" alt="Госкорпорация «Правительство для граждан»"></span>
+      <span class="brand__name" data-i18n="brand">Центральный филиал</span>
+      <span class="brand__tag" data-i18n="demo">демо</span>
+    </a>
+    <nav class="nav" aria-label="Разделы">
+      <a class="nav__home" href="#overview" data-nav data-i18n="nav_overview">Обзор</a>
+      <a href="#regions" data-nav data-i18n="nav_regions">Регионы</a>
+      <a href="#channels" data-nav data-i18n="nav_channels">Каналы</a>
+      <a href="#pay" data-nav data-i18n="nav_pay">Выплаты</a>
+      <a href="#risks" data-nav data-i18n="nav_risks">Риски</a>
+      <a href="#flows" data-nav data-i18n="nav_flows">Потоки</a>
+      <a href="#quality" data-nav data-i18n="nav_quality">Качество</a>
+      <a href="#osms" data-nav data-i18n="nav_osms">ОСМС</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Язык">
+      <button type="button" data-lang="kk" aria-pressed="false">ҚАЗ</button>
+      <button type="button" data-lang="ru" aria-pressed="true">РУС</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. Обзор -->
+    <section class="hero" id="overview">
+      <div class="hero__glow" aria-hidden="true"></div>
+      <div class="wrap">
+        <p class="hero__kicker reveal"><span data-i18n="hero_kicker">Итоги деятельности</span> · <span data-period></span></p>
+        <h1 class="hero__title reveal" data-i18n-html="hero_title">Социальный блок<br><em>в цифрах</em></h1>
+        <p class="hero__lead reveal" data-i18n="hero_lead"></p>
+        <div class="kpis" id="kpis"></div>
+      </div>
+    </section>
+
+    <!-- 4. Регионы -->
+    <section class="sec" id="regions">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n="reg_title">Филиалы на карте</h2>
+          <p data-i18n="reg_lead"></p>
+        </header>
+        <div class="seg reveal" role="tablist" id="metricTabs"></div>
+        <div class="regions reveal">
+          <div class="map">
+            <div class="tl" id="mapTl" hidden>
+              <b class="tl__m" id="tlMonth"></b>
+              <button type="button" class="tl__btn" id="tlBtn" aria-pressed="false"></button>
+            </div>
+            <div class="chart chart--map" id="mapChart" role="img"></div>
+            <div class="legend" id="mapLegend" aria-hidden="true"></div>
+          </div>
+          <aside class="rcard" id="rcard" aria-live="polite"></aside>
+        </div>
+        <div class="table-wrap reveal">
+          <table class="table" id="branchTable"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Каналы -->
+    <section class="sec sec--alt" id="channels">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n="ch_title">Как люди получают услуги</h2>
+          <p data-i18n="ch_lead"></p>
+        </header>
+        <div class="channels">
+          <div class="channels__donut reveal">
+            <div class="chart chart--donut" id="donutChart" role="img"></div>
+            <div class="donut__center" aria-hidden="true">
+              <b id="donutValue"></b>
+              <span id="donutLabel"></span>
+            </div>
+          </div>
+          <div class="channels__side reveal">
+            <div class="chlist" id="chList" role="tablist"></div>
+            <div class="chdetail" id="chDetail" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1б. Выплаты филиала по счетам (данные портала ЦФ) -->
+    <section class="sec" id="pay">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n-html="pay_title">Выплаты<br><em>филиала</em></h2>
+          <p data-i18n="pay_lead"></p>
+        </header>
+        <div class="months reveal" role="tablist" data-months></div>
+        <div class="kpis kpis--pay" id="payKpis"></div>
+        <div class="paygrid">
+          <div class="panel reveal">
+            <div class="panel__head"><h3 data-i18n="pay_trend">Выплаты по месяцам</h3><span data-i18n="pay_trend_note"></span></div>
+            <div class="chart chart--pay" id="payChart" role="img"></div>
+          </div>
+          <div class="acclist reveal" id="accList" role="tablist"></div>
+        </div>
+        <div class="accd reveal" id="accDetail" aria-live="polite">
+          <div class="accd__head" id="accHead"></div>
+          <div class="accd__stats" id="accStats"></div>
+          <div class="accd__grid">
+            <div class="accd__panel">
+              <div class="panel__head"><h4 data-i18n="acc_dyn"></h4></div>
+              <div class="chart chart--acc" id="accChart" role="img"></div>
+            </div>
+            <div class="accd__panel">
+              <div class="panel__head"><h4 data-i18n="acc_banks"></h4><span id="accBanksNote"></span></div>
+              <div class="bstrip" id="accBankStrip" aria-hidden="true"></div>
+              <ol class="bars" id="accBanks"></ol>
+            </div>
+          </div>
+          <div class="accd__types" id="accTypes"></div>
+        </div>
+        <div class="hol reveal">
+          <div class="hol__txt">
+            <h3 data-i18n="hol_title">Помощь к памятным датам</h3>
+            <b id="holTot"></b>
+            <p id="holCnt"></p>
+          </div>
+          <div class="hol__cols" id="holCols" role="tablist"></div>
+          <div class="hol__card" id="holCard" aria-live="polite"></div>
+        </div>
+        <div class="saving reveal">
+          <div class="saving__txt">
+            <h3 data-i18n="save_title">Экономия бюджета</h3>
+            <b id="saveTot"></b>
+            <p data-i18n="save_lead">сэкономлено на банковских комиссиях с начала года</p>
+            <p class="saving__how" data-i18n="save_how"></p>
+          </div>
+          <div class="saving__viz">
+            <div class="panel__head"><h4 data-i18n="mg_title"></h4><span data-i18n="mg_note"></span></div>
+            <div class="merge" id="merge"></div>
+            <div class="saving__rows" id="saveRows"></div>
+          </div>
+        </div>
+        <div class="fees reveal">
+          <div class="fees__txt">
+            <h3 data-i18n="fee_title">Комиссии банкам</h3>
+            <b id="feeTot"></b>
+            <p id="feeLead"></p>
+            <p class="saving__how" id="feeFree"></p>
+          </div>
+          <div class="fees__p">
+            <div class="panel__head"><h4 data-i18n="fee_banks"></h4><span data-i18n="fee_banks_note"></span></div>
+            <ol class="bars" id="feeBanks"></ol>
+            <div id="feeMore"></div>
+          </div>
+          <div class="fees__p">
+            <div class="panel__head"><h4 data-i18n="fee_ways"></h4><span data-i18n="fee_ways_note"></span></div>
+            <ol class="bars" id="feeWays"></ol>
+            <div class="fhome" id="feeHome"></div>
+          </div>
+        </div>
+        <div class="income reveal">
+          <div class="fees__txt">
+            <h3 data-i18n="inc_title">Доходы за услуги по выплатам</h3>
+            <b id="incTot"></b>
+            <p data-i18n="inc_lead"></p>
+            <p class="saving__how" id="incLeft"></p>
+          </div>
+          <div class="income__viz">
+            <div class="panel__head"><h4 data-i18n="inc_plan"></h4><span data-i18n="inc_note"></span></div>
+            <div class="inc" id="incAll"></div>
+            <ul class="inc__src" id="incSrc"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1в. Социальные риски → выплаты -->
+    <section class="sec sec--alt" id="risks">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n-html="risk_title">Социальные риски <em>→ выплаты</em></h2>
+          <p data-i18n="risk_lead"></p>
+        </header>
+        <div class="months reveal" role="tablist" data-months></div>
+        <div class="risks" id="riskGrid"></div>
+      </div>
+    </section>
+
+    <!-- 2. Финансовые потоки и рост видов выплат -->
+    <section class="sec" id="flows">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n="flows_title">Финансовые потоки</h2>
+          <p data-i18n="flows_lead"></p>
+        </header>
+        <div class="seg reveal" role="tablist" id="flowTabs"></div>
+        <div class="flows reveal" id="flowPanel"></div>
+
+        <div class="growth">
+          <div class="growth__text reveal">
+            <h3 id="growthTitle"></h3>
+            <p id="growthLead"></p>
+          </div>
+          <div class="chart chart--growth reveal" id="growthChart" role="img"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Качество -->
+    <section class="sec sec--alt" id="quality">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n="q_title">Качество работы</h2>
+          <p id="qLead"></p>
+        </header>
+        <div class="quality">
+          <div class="qsum reveal" id="qSum"></div>
+          <div class="qreasons reveal">
+            <div class="qreasons__top">
+              <h3 data-i18n="q_reasons">Причины возврата</h3>
+              <div class="seg seg--sm" role="tablist" id="reasonTabs"></div>
+            </div>
+            <ol class="bars" id="reasonList"></ol>
+          </div>
+        </div>
+        <h3 class="minor reveal" data-i18n="more_title">Ещё за период</h3>
+        <div class="facts" id="facts"></div>
+      </div>
+    </section>
+
+    <!-- 6. ОСМС -->
+    <section class="sec" id="osms">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n="osms_title">Получатели выплат и медстраховка</h2>
+          <p data-i18n="osms_lead"></p>
+        </header>
+        <div class="osub reveal">
+          <div class="osub__head"><h3 data-i18n="rc_title">Кто получает выплаты</h3><p data-i18n="rc_note"></p></div>
+          <div class="recips" id="recips"></div>
+        </div>
+        <div class="osub osub--note-below reveal">
+          <div class="osub__head"><h3 data-i18n="osms_sub">ОСМС: за кого платит государство</h3><p id="osmsPeriod"></p></div>
+          <div class="ogroups" id="osmsList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot__in">
+      <div>
+        <p data-i18n="foot_source"></p>
+        <p class="foot__muted" data-i18n="foot_pay"></p>
+        <p class="foot__muted" data-i18n="foot_map"></p>
+      </div>
+      <a class="foot__top" href="#overview" data-nav data-i18n="to_top">Наверх</a>
+    </div>
+  </footer>
+
+  <script src="data.js?v=24" defer></script>
+  <script src="data-pay.js?v=5" defer></script>
+  <script src="i18n.js?v=27" defer></script>
+  <script src="app.js?v=31" defer></script>
+</body>
+</html>

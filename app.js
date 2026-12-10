@@ -1,0 +1,1086 @@
+(() => {
+  'use strict';
+  const D = window.DATA, L = window.I18N;
+  const root = r => typeof r === 'string' ? document.querySelector(r) : r;
+  const $ = (s, r = document) => root(r).querySelector(s);
+  const $$ = (s, r = document) => [...root(r).querySelectorAll(s)];
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- Состояние ---------- */
+  const st = {
+    lang: localStorage.getItem('sb_lang') === 'kk' ? 'kk' : 'ru',
+    flow: 0, channel: 1, metric: 'pay', reason: 'front',
+    region: null, pinned: false, sort: { key: 'appointments', dir: 'desc' },
+    showAll: false,
+    pm: window.PAYD.months - 1, mapM: window.PAYD.months - 1, acc: 'rb', typesAll: false, payFocus: false, accView: 'types', typeOpen: null, regAll: false, feeAll: false, hol: '9 мая'
+  };
+  const charts = {};
+
+  /* ---------- Тексты и числа ---------- */
+  const t = (k, vars) => {
+    // window.DEMO ставит data.js с условными данными: тогда берём тексты с хвостом _demo
+    if (window.DEMO && L.ru[k + '_demo']) k += '_demo';
+    let s = (L[st.lang] && L[st.lang][k]) ?? L.ru[k] ?? k;
+    if (vars) for (const [a, b] of Object.entries(vars)) s = s.replaceAll('{' + a + '}', b);
+    return s;
+  };
+  const nf = new Intl.NumberFormat('ru-RU');
+  const n = v => nf.format(Math.round(v));
+  const fx = (v, d) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+  const d1 = v => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v);
+  const pct = (v, digits = 1) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v) + '%';
+  /* суммы от 1000 млрд показываем в триллионах: 1 500,0 млрд → 1,500 трлн */
+  const money = v => v >= 1000 ? { v: v / 1000, dec: 3, u: t('trln') } : { v, dec: 1, u: t('bln') };
+  const people = k => k >= 1000 ? d1(k / 1000) + ' ' + t('mln') : d1(k) + ' ' + t('thous');
+  const lbl = (dict, id) => (dict[id] && dict[id][st.lang]) || id;
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  const css = getComputedStyle(document.documentElement);
+  // запасные значения: если скрипт успел запуститься раньше стилей, цвета не пропадут
+  const FALLBACK = { ink: '#e9f5ef', 'ink-soft': '#9fbcaf', 'ink-faint': '#6f8f81', accent: '#35c48f', 'accent-2': '#7be0b4', gold: '#f2bb4f', sky: '#55c6dc', coral: '#f27d6c', violet: '#a490f6' };
+  const C = k => css.getPropertyValue('--' + k).trim() || FALLBACK[k];
+  const COL = {
+    ink: C('ink'), soft: C('ink-soft'), faint: C('ink-faint'), accent: C('accent'), accent2: C('accent-2'),
+    gold: C('gold'), sky: C('sky'), coral: C('coral'), violet: C('violet'), line: 'rgba(214,255,236,.07)'
+  };
+  const CH_COL = { con: COL.coral, proactive: COL.accent, pep: COL.sky, mobile: COL.violet, composite: COL.gold };
+
+  /* ---------- Счётчики ---------- */
+  const counted = new WeakSet();
+  function setCount(el, animate) {
+    const v = +el.dataset.count, dec = +(el.dataset.dec || 0), suf = el.dataset.suf || '', from = +(el.dataset.from || 0);
+    const out = x => (dec ? fx(x, dec) : n(x)) + suf;
+    if (!animate || reduced || counted.has(el)) { el.textContent = out(v); counted.add(el); return; }
+    counted.add(el);
+    const dur = el.dataset.from ? 800 : 1500, t0 = performance.now();
+    const step = now => {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 4);
+      el.textContent = out(from + (v - from) * e);
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    setTimeout(() => { if (el.isConnected) el.textContent = out(v); }, dur + 120);   // страховка, если вкладка в фоне
+  }
+  const num = (v, opts = {}) =>
+    `<span data-count="${v}"${opts.dec ? ` data-dec="${opts.dec}"` : ''}${opts.suf ? ` data-suf="${esc(opts.suf)}"` : ''}>${opts.dec ? fx(v, opts.dec) : n(v)}${opts.suf || ''}</span>`;
+  function armCounters(root) {
+    $$('[data-count]', root).forEach(el => {
+      const host = el.closest('.is-in');
+      if (host) setCount(el, false); else { el.textContent = el.dataset.dec ? fx(0, +el.dataset.dec) : '0'; pending.add(el); }
+    });
+  }
+  const pending = new Set();
+
+  const delta = (now, prev, goodWhenUp = null) => {
+    const diff = now - prev, p = prev ? diff / prev * 100 : 0;
+    const cls = goodWhenUp === null || diff === 0 ? 'flat' : (diff > 0) === goodWhenUp ? 'up' : 'down';
+    const arrow = diff > 0 ? '↑' : diff < 0 ? '↓' : '→';
+    return `<span class="delta delta--${cls}">${arrow} ${pct(Math.abs(p))}</span>`;
+  };
+
+  /* ---------- Переводы в HTML ---------- */
+  function applyI18n() {
+    document.documentElement.lang = st.lang === 'kk' ? 'kk' : 'ru';
+    document.title = t('doc_title');
+    $$('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+    $$('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+    $$('[data-period]').forEach(el => { el.textContent = D.period[st.lang]; });
+    $$('.lang button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === st.lang)));
+    $('.lang').setAttribute('aria-label', t('lang_label'));
+  }
+
+  /* ---------- 1. KPI ---------- */
+  function renderKpis() {
+    const types = D.paymentTypes, first = types[0][1], last = types[types.length - 1][1];
+    $('#kpis').innerHTML = [
+      `<div class="kpi kpi--accent" style="--i:0"><div class="kpi__v">${num(D.services)}</div><div class="kpi__l">${t('kpi_services')}</div><div class="kpi__n">${D.period[st.lang]}</div></div>`,
+      `<div class="kpi" style="--i:1"><div class="kpi__v">${num(D.appointments)}</div><div class="kpi__l">${t('kpi_appointments')}</div><div class="kpi__n">${delta(D.appointments, D.appointmentsPrev)} ${t('vs_prev')}</div></div>`,
+      `<div class="kpi" style="--i:2"><div class="kpi__v">${num(last)}</div><div class="kpi__l">${t('kpi_types')}</div><div class="kpi__n">${t('kpi_types_note', { v: first })}</div></div>`,
+      `<div class="kpi" style="--i:3"><div class="kpi__v">${num(D.refusalsByGK)}</div><div class="kpi__l">${t('kpi_gk')}</div><div class="kpi__n">${t('kpi_gk_note', { v: n(D.refusals) })}</div></div>`
+    ].join('');
+    armCounters($('#kpis'));
+  }
+
+  /* ---------- 2. Потоки ---------- */
+  function seg(host, items, active, onPick) {
+    host.innerHTML = items.map(([id, text]) =>
+      `<button type="button" role="tab" data-id="${id}" aria-selected="${id === active}">${esc(text)}</button>`).join('');
+    host.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      $$('button', host).forEach(x => x.setAttribute('aria-selected', String(x === b)));
+      onPick(b.dataset.id);
+    };
+  }
+  function renderFlowTabs() {
+    seg($('#flowTabs'), D.flows.map((f, i) => [String(i), t('flow_' + f.id)]), String(st.flow), id => { st.flow = +id; renderFlows(true); });
+  }
+  function renderFlows(animate) {
+    const f = D.flows[st.flow];
+    const max = Math.max(...f.items.map(i => i.sum)), tot = money(f.total);
+    $('#flowPanel').innerHTML = `
+      <div class="flows__total">
+        <div class="flows__big">${num(tot.v, { dec: tot.dec })}<small>${tot.u} · ${t('flow_total')}</small></div>
+        <div class="flows__people"><b>${people(f.people)}</b><span>${t('flow_people')}</span></div>
+      </div>
+      <ol class="frows">${f.items.map((it, i) => `
+        <li class="frow" style="--i:${i}">
+          <span class="frow__name">${t('f_' + it.id)}</span>
+          <span class="frow__sum">${(m => fx(m.v, m.dec) + '<small>' + m.u + '</small>')(money(it.sum))}</span>
+          <span class="frow__meta">${people(it.people)} ${t('u_' + it.unit)}</span>
+          <span class="frow__share">${t('share')} ${pct(it.sum / f.total * 100)}</span>
+          <span class="frow__bar"><i style="--w:${Math.max(it.sum / max, .006)}"></i></span>
+        </li>`).join('')}
+      </ol>`;
+    const list = $('.frows', '#flowPanel');
+    if ($('#flowPanel').classList.contains('is-in')) {
+      if (animate) { void list.offsetWidth; requestAnimationFrame(() => list.classList.add('is-in')); }
+      else list.classList.add('is-in');
+      $$('[data-count]', '#flowPanel').forEach(el => { counted.delete(el); setCount(el, animate); });
+    } else armCounters($('#flowPanel'));
+  }
+
+  function renderGrowthText() {
+    const p = D.paymentTypes, a = p[0][1], b = p[p.length - 1][1], y = p[p.length - 1][0];
+    $('#growthTitle').innerHTML = t('growth_title', { b });
+    $('#growthLead').textContent = t('growth_lead', { a, b, y });
+  }
+
+  const baseText = { color: COL.soft, fontFamily: 'Golos Text, system-ui, sans-serif' };
+  const tooltipBase = {
+    backgroundColor: 'rgba(12,27,21,.96)', borderColor: 'rgba(214,255,236,.14)', borderWidth: 1, padding: [10, 14],
+    textStyle: { color: COL.ink, fontFamily: 'Golos Text, system-ui, sans-serif', fontSize: 13 },
+    extraCssText: 'border-radius:12px;box-shadow:0 18px 40px -12px rgba(0,0,0,.6);'
+  };
+
+  function growthOption() {
+    const p = D.paymentTypes, last = p.length - 1;
+    return {
+      textStyle: baseText, animationDuration: 1800, animationEasing: 'cubicOut',
+      grid: { left: 8, right: 24, top: 40, bottom: 8, containLabel: true },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: 'rgba(214,255,236,.2)' } },
+        formatter: ps => `<b>${ps[0].value[0]}</b> · ${ps[0].value[1]} ${t('growth_unit')}` },
+      xAxis: { type: 'value', min: 1997, max: 2027, interval: 5, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false },
+        splitLine: { show: false }, axisLabel: { color: COL.faint, formatter: v => (v % 5 === 0 ? v : '') } },
+      yAxis: { type: 'value', min: 0, max: 90, interval: 30, splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint } },
+      series: [{
+        type: 'line', data: p.map(([y, v], i) => ({ value: [y, v], symbolSize: i === last ? 16 : 9,
+          itemStyle: i === last ? { color: COL.gold, borderColor: '#08130f', borderWidth: 3 } : undefined,
+          label: i === last ? { color: COL.gold, fontSize: 22, fontFamily: 'Unbounded', fontWeight: 500, offset: [0, -6] } : undefined })),
+        symbol: 'circle', symbolSize: 9, smooth: 0.25, lineStyle: { width: 3, color: COL.accent },
+        itemStyle: { color: COL.accent, borderColor: '#08130f', borderWidth: 2 },
+        label: { show: true, position: 'top', color: COL.soft, fontSize: 12, distance: 10 },
+        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(53,196,143,.35)' }, { offset: 1, color: 'rgba(53,196,143,0)' }] } }
+      }]
+    };
+  }
+
+  /* ---------- 3. Каналы ---------- */
+  const chTotal = () => D.channels.reduce((s, c) => s + c.value, 0);
+  function renderChannels() {
+    const total = chTotal();
+    $('#chList').innerHTML = D.channels.map((c, i) => `
+      <button type="button" class="chbtn" role="tab" data-i="${i}" aria-selected="${i === st.channel}" style="--c:${CH_COL[c.id]}">
+        <span class="chbtn__dot"></span><span class="chbtn__name">${t('ch_' + c.id)}</span>
+        <span class="chbtn__v">${n(c.value)}</span><span class="chbtn__p">${pct(c.value / total * 100)}</span>
+      </button>`).join('');
+    $('#chList').onclick = e => { const b = e.target.closest('.chbtn'); if (b) pickChannel(+b.dataset.i); };
+    renderChDetail(false);
+    renderDonutCenter();
+  }
+  let donutShown = null, donutAnim = 0;
+  function renderDonutCenter(animate) {
+    const c = D.channels[st.channel], to = c.value / chTotal() * 100;
+    const val = $('#donutValue'), label = $('#donutLabel');
+    cancelAnimationFrame(donutAnim);
+    if (!animate || reduced || donutShown === null) {
+      donutShown = to; val.textContent = pct(to); label.textContent = t('ch_' + c.id); return;
+    }
+    const from = donutShown, t0 = performance.now(), dur = 650;
+    label.classList.add('is-out');
+    setTimeout(() => { label.textContent = t('ch_' + c.id); label.classList.remove('is-out'); }, 200);
+    const step = now => {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+      donutShown = from + (to - from) * e; val.textContent = pct(donutShown);
+      if (p < 1) donutAnim = requestAnimationFrame(step);
+    };
+    donutAnim = requestAnimationFrame(step);
+    clearTimeout(renderDonutCenter.safe);
+    renderDonutCenter.safe = setTimeout(() => { if (st.channel === D.channels.indexOf(c)) { donutShown = to; val.textContent = pct(to); } }, dur + 100);
+  }
+  function pickChannel(i) {
+    if (i === st.channel) return;
+    st.channel = i; st.showAll = false;
+    $$('.chbtn').forEach(b => b.setAttribute('aria-selected', String(+b.dataset.i === i)));
+    renderChDetail(true); renderDonutCenter(true);
+    if (charts.donut) charts.donut.setOption(donutOption());
+  }
+  function barsHTML(items, dict, color, limit) {
+    const max = Math.max(...items.map(x => x[1]));
+    const list = limit ? items.slice(0, limit) : items;
+    return list.map(([id, v], i) => `
+      <li class="bar-row" style="--i:${i};--c:${color}">
+        <span class="bar-row__name">${esc(lbl(dict, id))}</span><span class="bar-row__v">${n(v)}</span>
+        <span class="bar-row__track"><i style="--w:${Math.max(v / max, .008)}"></i></span>
+      </li>`).join('');
+  }
+  function renderChDetail(swap) {
+    const c = D.channels[st.channel], el = $('#chDetail'), total = chTotal();
+    const LIMIT = 7;
+    let body;
+    if (!c.items.length) body = `<p class="chdetail__note">${t('ch_con_note')}</p>`;
+    else {
+      body = `<ol class="bars">${barsHTML(c.items, PAY, CH_COL[c.id], st.showAll ? 0 : LIMIT)}</ol>`;
+      if (c.items.length > LIMIT) body += `<button type="button" class="more" id="chMore">${st.showAll ? t('collapse') : t('show_all', { n: c.items.length })}</button>`;
+    }
+    el.innerHTML = `<div class="chdetail__head"><h3>${t('ch_' + c.id)}</h3><span>${n(c.value)} · ${pct(c.value / total * 100)}</span></div>${body}`;
+    const bars = $('.bars', el);
+    if (bars) requestAnimationFrame(() => requestAnimationFrame(() => bars.classList.add('is-in')));
+    const more = $('#chMore');
+    if (more) more.onclick = () => { st.showAll = !st.showAll; renderChDetail(false); };
+    if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
+  }
+  function donutOption() {
+    const total = chTotal();
+    return {
+      textStyle: baseText, animationDuration: 1400, animationEasing: 'cubicOut',
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => `<b>${esc(p.name)}</b><br>${n(p.value)} · ${pct(p.value / total * 100)}` },
+      series: [{
+        type: 'pie', radius: ['60%', '84%'], center: ['50%', '50%'], padAngle: 2, startAngle: 90,
+        itemStyle: { borderRadius: 10, borderColor: 'transparent' },
+        label: { show: false }, labelLine: { show: false },
+        emphasis: { scale: true, scaleSize: 6, itemStyle: { opacity: 1 } },
+        data: D.channels.map((c, i) => ({ name: t('ch_' + c.id), value: c.value, itemStyle: { color: CH_COL[c.id], opacity: i === st.channel ? 1 : 0.45 } }))
+      }]
+    };
+  }
+
+  /* ---------- 4. Регионы ---------- */
+  const B = D.branches.map(r => ({
+    code: r[0], app: r[1], ref: r[2], appPrev: r[3], refPrev: r[4],
+    back: r[5], front: r[6], backPrev: r[7], frontPrev: r[8],
+    get rate() { return this.ref / this.app * 100; },
+    get ret() { return this.back + this.front; },
+    get retPrev() { return this.backPrev + this.frontPrev; }
+  }));
+  const byCode = Object.fromEntries(B.map(b => [b.code, b]));
+  const METRICS = {
+    pay:          { val: b => regPay(RIDX[b.code], st.mapM), fmt: v => tgs(v), colors: ['#0e2c2a', '#26ad98', '#c6f6ea'], range: () => PAY_RANGE },
+    appointments: { val: b => b.app, fmt: n, colors: ['#123a2c', '#35c48f', '#b8f5d8'] },
+    refusals:     { val: b => b.ref, fmt: n, colors: ['#2a2a1f', '#d99a3e', '#ffd88a'] },
+    refusal_rate: { val: b => b.rate, fmt: v => pct(v), colors: ['#1e2a2a', '#c96a5b', '#ffb4a3'] },
+    returns:      { val: b => b.ret, fmt: n, colors: ['#1c2236', '#7e6be0', '#d6ccff'] }
+  };
+  const CITY = { KZ71: [71.45, 51.15], KZ75: [76.92, 43.25], KZ79: [69.6, 42.33] };
+  const regionName = code => (window.BRANCH[code] || {})[st.lang] || code;
+
+  function renderMetricTabs() {
+    seg($('#metricTabs'), Object.keys(METRICS).map(k => [k, t('m_' + k)]), st.metric, id => {
+      if (id !== 'pay') tlStop();
+      st.metric = id; updateMap(); renderTable();
+    });
+  }
+  function mapOption() {
+    const m = METRICS[st.metric];
+    const vals = B.map(m.val), [min, max] = m.range ? m.range() : [Math.min(...vals), Math.max(...vals)];
+    const legend = $('#mapLegend');
+    $('#mapTl').hidden = st.metric !== 'pay';
+    legend.style.setProperty('--l0', m.colors[0]); legend.style.setProperty('--l1', m.colors[2]);
+    legend.innerHTML = `<span>${m.fmt(min)}</span><i></i><span>${m.fmt(max)}</span>`;
+    return {
+      textStyle: baseText, animationDurationUpdate: 0,
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => {
+        const b = byCode[p.name]; if (!b) return '';
+        return `<b>${esc(regionName(b.code))}</b><br>${t('m_' + st.metric)}: ${m.fmt(m.val(b))}`;
+      } },
+      geo: {
+        map: 'kz', roam: false, aspectScale: 0.68, left: 16, right: 16, top: 24, bottom: 48,
+        selectedMode: false,
+        itemStyle: { borderColor: 'rgba(8,19,15,.9)', borderWidth: 1.2, areaColor: '#163026' },
+        emphasis: { label: { show: false }, itemStyle: { areaColor: 'rgba(233,245,239,.88)', borderColor: '#e9f5ef', borderWidth: 1.5 } },
+        regions: regionsOpt(),
+        label: { show: false }
+      },
+      series: [
+        { type: 'map', geoIndex: 0, emphasis: { disabled: true }, select: { disabled: true }, data: B.map(b => ({ name: b.code, value: m.val(b) })) },
+        { type: 'effectScatter', coordinateSystem: 'geo', zlevel: 2, rippleEffect: { scale: 3.2, brushType: 'stroke', period: 4 },
+          symbolSize: 11, itemStyle: { color: COL.ink, borderColor: '#08130f', borderWidth: 2 },
+          tooltip: { formatter: p => { const b = byCode[p.name]; return `<b>${esc(regionName(b.code))}</b><br>${t('m_' + st.metric)}: ${m.fmt(m.val(b))}`; } },
+          label: { show: true, position: 'right', color: COL.ink, fontSize: 12, fontWeight: 600, textBorderColor: 'rgba(8,19,15,.95)', textBorderWidth: 3, formatter: p => regionName(p.name).replace(/^г\. /, '') },
+          data: Object.entries(CITY).map(([code, xy]) => ({ name: code, value: xy })) }
+      ]
+    };
+  }
+  /* Цвета регионов считаем сами, чтобы плавно перетекать от одного показателя к другому */
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+  const rgb = c => `rgb(${c.map(Math.round).join(',')})`;
+  const BASE = hex('#163026');
+  let shown = {}, lon = null, mapAnim = 0;
+  function targetColors() {
+    const m = METRICS[st.metric], vals = B.map(m.val), [min, max] = m.range ? m.range() : [Math.min(...vals), Math.max(...vals)];
+    const stops = m.colors.map(hex), out = {};
+    for (const b of B) {
+      const k = max > min ? (m.val(b) - min) / (max - min) : 0;
+      out[b.code] = k < .5 ? mix(stops[0], stops[1], k * 2) : mix(stops[1], stops[2], (k - .5) * 2);
+    }
+    return out;
+  }
+  function regionsOpt() {
+    return B.map(b => {
+      const on = st.pinned && st.region === b.code;
+      return { name: b.code, itemStyle: { areaColor: rgb(shown[b.code] || BASE), borderColor: on ? COL.gold : 'rgba(8,19,15,.9)', borderWidth: on ? 3 : 1.2 } };
+    });
+  }
+  function paintRegions() { if (charts.map) charts.map.setOption({ geo: { regions: regionsOpt() } }); }
+  function tweenMap(fast) {
+    if (!lon) {   // середина каждого региона по долготе — для «волны» с запада на восток
+      lon = {};
+      for (const f of window.KZ_GEO.features) {
+        const xs = f.geometry.coordinates.flat(2).map(p => p[0]);
+        lon[f.properties.name] = (Math.min(...xs) + Math.max(...xs)) / 2;
+      }
+    }
+    const from = { ...shown }, to = targetColors();
+    const lmin = Math.min(...Object.values(lon)), lmax = Math.max(...Object.values(lon));
+    const dur = reduced ? 300 : fast ? 650 : 800, spread = reduced ? 0 : fast ? 260 : 450, t0 = performance.now();
+    cancelAnimationFrame(mapAnim);
+    const step = now => {
+      let done = true;
+      for (const b of B) {
+        const delay = spread * (lon[b.code] - lmin) / (lmax - lmin);
+        const p = Math.max(0, Math.min(1, (now - t0 - delay) / dur));
+        if (p < 1) done = false;
+        const e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        shown[b.code] = mix(from[b.code] || BASE, to[b.code], e);
+      }
+      paintRegions();
+      if (!done) mapAnim = requestAnimationFrame(step);
+    };
+    mapAnim = requestAnimationFrame(step);
+    clearTimeout(tweenMap.safe);   // страховка: если вкладка была в фоне, всё равно прийти к нужным цветам
+    tweenMap.safe = setTimeout(() => { cancelAnimationFrame(mapAnim); Object.assign(shown, to); paintRegions(); }, dur + spread + 250);
+  }
+  function updateMap(fast) { if (charts.map) { charts.map.setOption(mapOption()); tweenMap(fast); } }
+
+  function renderCard(code, swap) {
+    const el = $('#rcard');
+    if (!code) { el.innerHTML = `<p class="rcard__hint">${t('card_hint')}</p>`; return; }
+    const b = byCode[code];
+    const bw = b.ret ? b.back / b.ret * 100 : 50;
+    el.innerHTML = `
+      <h3>${esc(regionName(code))}</h3>
+      <div class="rcard__grid">
+        <div class="rstat"><b>${n(b.app)}</b><span>${t('m_appointments')}</span><div>${delta(b.app, b.appPrev)}</div></div>
+        <div class="rstat"><b>${n(b.ref)}</b><span>${t('m_refusals')}</span><div>${delta(b.ref, b.refPrev, false)}</div></div>
+        <div class="rstat"><b>${pct(b.rate)}</b><span>${t('m_refusal_rate')}</span></div>
+        <div class="rstat"><b>${n(b.ret)}</b><span>${t('m_returns')}</span><div>${b.retPrev ? delta(b.ret, b.retPrev, false) : '<span class="delta delta--flat">0</span>'}</div></div>
+      </div>
+      <div class="rcard__pay">
+        <span>${t('card_pay', { m: mon(st.mapM) })}</span>
+        <b>${tgs(regPay(RIDX[code], st.mapM))}</b>
+        <small>${t('card_pay_cnt', { c: cnts(regPay(RIDX[code], st.mapM, 0)) })}</small>
+      </div>
+      <div class="rcard__split">
+        <span class="rstat"><span>${t('m_returns')} · ${t('year_now')}</span></span>
+        <div class="rcard__split-bar">${b.ret ? `<i style="width:${bw}%;background:${COL.violet}"></i><i style="width:${100 - bw}%;background:${COL.sky}"></i>` : ''}</div>
+        <div class="rcard__keys"><span style="--c:${COL.violet}">${t('back')} ${b.back}</span><span style="--c:${COL.sky}">${t('front')} ${b.front}</span></div>
+      </div>`;
+    if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
+  }
+  function selectRegion(code, pin) {
+    if (pin) {
+      st.pinned = !(st.pinned && st.region === code);
+    } else if (st.pinned) return;
+    const changed = st.region !== code;
+    st.region = code;
+    if (pin) paintRegions();
+    if (changed) renderCard(code, true);
+    $$('#branchTable tbody tr').forEach(tr => tr.classList.toggle('is-active', tr.dataset.code === code && st.pinned));
+  }
+
+  function renderTable() {
+    const cols = [
+      ['branch', t('col_branch')], ['appointments', t('col_appointments')], ['refusals', t('col_refusals')],
+      ['refusal_rate', t('col_rate')], ['returns', t('col_returns')], ['dyn', t('col_dyn')]
+    ];
+    const key = {
+      branch: b => regionName(b.code), appointments: b => b.app, refusals: b => b.ref,
+      refusal_rate: b => b.rate, returns: b => b.ret, dyn: b => b.ret - b.retPrev
+    };
+    const s = st.sort, k = key[s.key];
+    const rows = [...B].sort((a, b) => {
+      const x = k(a), y = k(b);
+      const r = typeof x === 'string' ? x.localeCompare(y, st.lang) : x - y;
+      return s.dir === 'asc' ? r : -r;
+    });
+    const maxApp = Math.max(...B.map(b => b.app));
+    const tot = B.reduce((a, b) => ({ app: a.app + b.app, ref: a.ref + b.ref, ret: a.ret + b.ret, retPrev: a.retPrev + b.retPrev }), { app: 0, ref: 0, ret: 0, retPrev: 0 });
+    const dyn = v => `<span style="color:${v > 0 ? COL.coral : v < 0 ? '#4fd19a' : COL.soft}">${v > 0 ? '+' : ''}${v}</span>`;
+    $('#branchTable').innerHTML = `
+      <thead><tr>${cols.map(([c, txt]) => `<th scope="col"><button type="button" data-key="${c}"${s.key === c ? ` data-dir="${s.dir}"` : ''}>${esc(txt)}</button></th>`).join('')}</tr></thead>
+      <tbody>${rows.map(b => `
+        <tr data-code="${b.code}" tabindex="0" class="${st.pinned && st.region === b.code ? 'is-active' : ''}">
+          <td>${esc(regionName(b.code))}</td>
+          <td><span class="mini"><i style="transform:scaleX(${b.app / maxApp})"></i></span>${n(b.app)}</td>
+          <td>${n(b.ref)}</td><td>${pct(b.rate)}</td><td>${n(b.ret)}</td><td>${dyn(b.ret - b.retPrev)}</td>
+        </tr>`).join('')}</tbody>
+      <tfoot><tr><td>${t('total')}</td><td>${n(tot.app)}</td><td>${n(tot.ref)}</td><td>${pct(tot.ref / tot.app * 100)}</td><td>${n(tot.ret)}</td><td>${dyn(tot.ret - tot.retPrev)}</td></tr></tfoot>`;
+  }
+  function bindTable() {
+    const tbl = $('#branchTable');
+    tbl.addEventListener('click', e => {
+      const h = e.target.closest('thead button');
+      if (h) {
+        const k = h.dataset.key;
+        st.sort = st.sort.key === k ? { key: k, dir: st.sort.dir === 'desc' ? 'asc' : 'desc' } : { key: k, dir: k === 'branch' ? 'asc' : 'desc' };
+        renderTable(); $(`thead button[data-key="${k}"]`, tbl).focus(); return;
+      }
+      const tr = e.target.closest('tbody tr');
+      if (tr) { selectRegion(tr.dataset.code, true); if (innerWidth < 1100) smoothScrollTo($('#mapChart').getBoundingClientRect().top + scrollY - $('#bar').offsetHeight - 20, 900); }
+    });
+    tbl.addEventListener('keydown', e => {
+      const tr = e.target.closest('tbody tr');
+      if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectRegion(tr.dataset.code, true); }
+    });
+  }
+
+  /* ---------- 5. Качество ---------- */
+  function renderQuality() {
+    const back = D.reasons.back.reduce((s, r) => s + r[1], 0), front = D.reasons.front.reduce((s, r) => s + r[1], 0);
+    const ret = back + front, retPrev = B.reduce((s, b) => s + b.retPrev, 0);
+    $('#qLead').textContent = t('q_lead', { r: pct(ret / D.appointments * 100, 2) });
+    $('#qSum').innerHTML = `
+      <div class="qzero"><b>${D.refusalsByGK}</b><span>${t('kpi_gk')}</span></div>
+      <div class="qline">
+        <b>${num(ret)}</b> ${delta(ret, retPrev, false)}
+        <span class="qcap">${t('q_returns')} · ${pct(ret / D.appointments * 100, 2)}</span>
+        <div class="qsplit"><i style="flex:${back};background:${COL.violet}"></i><i style="flex:${front};background:${COL.sky}"></i></div>
+        <div class="qkeys"><span>${t('back')} <b>${back}</b></span><span>${t('front')} <b>${front}</b></span></div>
+      </div>`;
+    armCounters($('#qSum'));
+    seg($('#reasonTabs'), [['front', `${t('q_front_tab')} · ${front}`], ['back', `${t('q_back_tab')} · ${back}`]], st.reason, id => { st.reason = id; renderReasons(true); });
+    renderReasons(false);
+
+    const f = [
+      [`${num(D.recalcMillions, { dec: 1 })} ${t('mln')}`, t('m_recalc'), ''],
+      [num(D.opvReturn.opv + D.opvReturn.so), t('m_opv'), t('m_opv_split', { a: n(D.opvReturn.opv), b: n(D.opvReturn.so) })],
+      [num(D.letters.in + D.letters.out), t('m_letters'), t('m_letters_split', { a: n(D.letters.in), b: n(D.letters.out) })],
+      [num(D.eotinish), t('m_eotinish'), '']
+    ];
+    $('#facts').innerHTML = f.map(([v, l, s], i) => `<div class="fact" style="--i:${i}"><b>${v}</b><span>${l}</span>${s ? `<small>${s}</small>` : ''}</div>`).join('');
+    armCounters($('#facts'));
+  }
+  function renderReasons(animate) {
+    const list = $('#reasonList');
+    list.classList.remove('is-in');
+    list.innerHTML = barsHTML(D.reasons[st.reason], REASONS, st.reason === 'back' ? COL.violet : COL.sky);
+    if (list.closest('.is-in') || animate) requestAnimationFrame(() => requestAnimationFrame(() => list.classList.add('is-in')));
+  }
+
+  /* ---------- 6. ОСМС ---------- */
+  const OSMS_GROUPS = [
+    ['fam', COL.accent, ['children', 'childcare', 'maternity', 'pregnant', 'mnogodet', 'childcare_disab']],
+    ['old', COL.sky, ['pensioners', 'lsi', 'care_lsi1']],
+    ['work', COL.gold, ['students', 'unemployed', 'kandas']],
+    ['oth', COL.violet, ['convicts', 'sizo']]
+  ];
+  function renderOsms() {
+    const r = D.recipients;
+    $('#recips').innerHTML = `<div class="recip" style="--i:0"><b>${num(r.total)}</b><span>${t('r_total')}</span></div>` +
+      [['pensioners', r.pensioners], ['social', r.social], ['gsp', r.gsp]].map(([k, v], i) =>
+        `<div class="recip" style="--i:${i + 1}"><b>${num(v)}</b><span>${t('r_' + k)}</span>
+          <span class="recip__bar"><i style="--w:${v / r.total}"></i></span><small>${t('rc_share', { p: pct(v / r.total * 100) })}</small></div>`).join('');
+    armCounters($('#recips'));
+    $('#osmsPeriod').textContent = t('osms_explain', { p: D.osmsPeriod });
+    const val = Object.fromEntries(D.osms), max = Math.max(...D.osms.map(x => x[1]));
+    $('#osmsList').innerHTML = OSMS_GROUPS.map(([g, c, ids]) => `<div class="ogroup" style="--c:${c}">
+        <h4>${t('og_' + g)}</h4>
+        <ol class="bars">${ids.filter(id => id in val).sort((a, b) => val[b] - val[a]).map((id, i) =>
+          `<li class="bar-row" style="--i:${i};--c:${c}"><span class="bar-row__name">${t('o_' + id)}</span><span class="bar-row__v">${n(val[id])}</span><span class="bar-row__track"><i style="--w:${Math.max(val[id] / max, .008)}"></i></span></li>`).join('')}</ol>
+      </div>`).join('');
+  }
+
+
+  /* ---------- 1б. Выплаты филиала (данные портала ЦФ) ---------- */
+  const PD = window.PAYD, ACC_IDS = Object.keys(PD.acc), LASTM = PD.months - 1;
+  const ACC_COL = { rb: COL.accent, enpf: COL.sky, gfss: COL.violet, asp: COL.coral, esobes: COL.gold, ssv: '#5fd4c4', uip: '#93aba1' };
+  const RIDX = Object.fromEntries(Object.keys(window.BRANCH).map((c, i) => [c, i]));   // порядок регионов как в данных
+  const mon = (m, form = 'full') => t('mon_' + form).split(',')[m];
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const accOk = (k, m) => !!PD.acc[k].reg[m];
+  const accSum = (k, m, met = 1) => accOk(k, m) ? PD.acc[k].reg[m].reduce((s, r) => s + r[met], 0) : 0;
+  const allSum = (m, met = 1) => ACC_IDS.reduce((s, k) => s + accSum(k, m, met), 0);
+  const regPay = (i, m, met = 1) => ACC_IDS.reduce((s, k) => s + (accOk(k, m) ? PD.acc[k].reg[m][i][met] : 0), 0);
+  const ytdSum = (k, upto) => { let s = 0; for (let m = 0; m <= upto; m++) s += k === 'all' ? allSum(m) : accSum(k, m); return s; };
+  const PAY_RANGE = (() => { const v = []; for (let m = 0; m < PD.months; m++) for (let i = 0; i < 20; i++) v.push(regPay(i, m)); return [Math.min(...v), Math.max(...v)]; })();
+  /* тенге → число и единица: 500 000 000 000 → 500,0 млрд ₸ */
+  const tg = v => {
+    const a = Math.abs(v);
+    if (a >= 1e12) return { v: v / 1e12, dec: 2, u: t('trln'), k: 1e12 };
+    if (a >= 1e9) return { v: v / 1e9, dec: a < 1e10 ? 2 : 1, u: t('bln'), k: 1e9 };
+    if (a >= 1e6) return { v: v / 1e6, dec: 1, u: t('mlnT'), k: 1e6 };
+    if (a >= 1e3) return { v: v / 1e3, dec: 1, u: t('thT'), k: 1e3 };
+    return { v, dec: 0, u: '₸', k: 1 };
+  };
+  const tgs = v => { const m = tg(v); return fx(m.v, m.dec) + ' ' + m.u; };
+  const cnts = v => v >= 1e6 ? fx(v / 1e6, 2) + ' ' + t('mln') : n(v);
+  const typeName = s => st.lang === 'kk' ? (window.TYPES[s] || s) : s;
+  const bankName = s => lbl(window.BANKS, s);
+
+  /* Числа, которые при смене месяца плавно перетекают от старого значения к новому */
+  const kv = {};
+  function cval(key, raw, kind = 'tg') {
+    const m = kind === 'cnt' ? (raw >= 1e6 ? { v: raw / 1e6, dec: 2, u: t('mln'), k: 1e6 } : { v: raw, dec: 0, u: '', k: 1 }) : tg(raw);
+    const from = kv[key] !== undefined ? kv[key] / m.k : 0; kv[key] = raw;
+    return `<span data-count="${m.v}" data-from="${from}"${m.dec ? ` data-dec="${m.dec}"` : ''}>${m.dec ? fx(m.v, m.dec) : n(m.v)}</span>${m.u ? `<small>${m.u}</small>` : ''}`;
+  }
+  function runCounters(host, animate) {
+    if (host.closest('.is-in')) $$('[data-count]', host).forEach(el => { counted.delete(el); setCount(el, animate); });
+    else armCounters(host);
+  }
+  const prevW = {};   // прошлая ширина полосок, чтобы они тянулись, а не прыгали
+  function growBars(host) {
+    requestAnimationFrame(() => requestAnimationFrame(() => $$('[data-w]', host).forEach(i => { i.style.transform = `scaleX(${i.dataset.w})`; prevW[i.dataset.key] = i.dataset.w; })));
+  }
+  const wbar = (key, w) => `<i data-key="${key}" data-w="${w}" style="transform:scaleX(${prevW[key] ?? 0})"></i>`;
+
+  function renderMonths() {
+    $$('[data-months]').forEach(host => {
+      host.setAttribute('aria-label', t('months_label'));
+      host.innerHTML = `<span class="months__y">2026</span>` + Array.from({ length: PD.months }, (_, m) =>
+        `<button type="button" role="tab" data-m="${m}" aria-selected="${m === st.pm}">${mon(m, 'short')}</button>`).join('');
+      host.onclick = e => { const b = e.target.closest('button[data-m]'); if (b) { st.payFocus = true; setMonth(+b.dataset.m, true); } };
+    });
+    centerMonths(false);
+  }
+  function centerMonths(smooth) {
+    $$('[data-months]').forEach(host => {
+      const b = $('button[aria-selected="true"]', host); if (!b || host.scrollWidth <= host.clientWidth) return;
+      host.scrollTo({ left: b.offsetLeft - host.clientWidth / 2 + b.offsetWidth / 2, behavior: smooth && !reduced ? 'smooth' : 'auto' });
+    });
+  }
+  /* Клик по столбцу: подсветить только его; повторный клик по нему же — сброс */
+  function pickMonth(m) {
+    if (st.payFocus && m === st.pm) { st.payFocus = false; setMonth(LASTM, true); }
+    else { st.payFocus = true; setMonth(m, true); }
+  }
+  function setMonth(m, force) {
+    if (m === st.pm) { if (force) { if (charts.pay) charts.pay.setOption(payOption()); if (charts.acc) charts.acc.setOption(accOption()); } return; }
+    st.pm = m;
+    $$('[data-months] button[data-m]').forEach(b => b.setAttribute('aria-selected', String(+b.dataset.m === m)));
+    centerMonths(true);
+    renderPayKpis(true); renderAccList(); renderAccDetail(); renderRisks(true);
+    if (charts.pay) charts.pay.setOption(payOption());
+    if (charts.acc) charts.acc.setOption(accOption());
+    if (!tlOn) { st.mapM = m; if (st.metric === 'pay') updateMap(true); tlRender(); if (st.region) renderCard(st.region, false); }
+  }
+
+  function renderPayKpis(animate) {
+    const m = st.pm, sum = allSum(m), cnt = allSum(m, 0), prev = m > 0 ? allSum(m - 1) : 0;
+    $('#payKpis').innerHTML = `
+      <div class="kpi kpi--accent" style="--i:0"><div class="kpi__v">${cval('k_ytd', ytdSum('all', m))}</div><div class="kpi__l">${t('pay_ytd')}</div><div class="kpi__n">${m ? t('pay_ytd_note', { m: mon(m) }) : cap(mon(0)) + ' 2026'}</div></div>
+      <div class="kpi" style="--i:1"><div class="kpi__v">${cval('k_sum', sum)}</div><div class="kpi__l">${t('pay_month', { m: mon(m) })}</div><div class="kpi__n">${prev ? delta(sum, prev) + ' ' + t('pay_vs_prev') : ''}</div></div>
+      <div class="kpi" style="--i:2"><div class="kpi__v">${cval('k_cnt', cnt, 'cnt')}</div><div class="kpi__l">${t('pay_cnt')}</div><div class="kpi__n">${t('pay_cnt_note')}</div></div>
+      <div class="kpi" style="--i:3"><div class="kpi__v">${cval('k_avg', cnt ? sum / cnt : 0)}</div><div class="kpi__l">${t('pay_avg')}</div></div>`;
+    runCounters($('#payKpis'), animate);
+  }
+
+  function renderAccList() {
+    const m = st.pm, tot = allSum(m) || 1, host = $('#accList');
+    host.innerHTML = `<h3 class="acclist__h">${t('pay_accounts')}</h3>` + ACC_IDS.map((k, i) => {
+      const ok = accOk(k, m), s = accSum(k, m), p = m > 0 && accOk(k, m - 1) ? accSum(k, m - 1) : 0;
+      return `<button type="button" class="acc" role="tab" data-k="${k}" aria-selected="${k === st.acc}" style="--c:${ACC_COL[k]};--i:${i}">
+        <span class="acc__dot"></span>
+        <span class="acc__name"><b>${esc(lbl(window.ACC, k + '_s'))}</b><small>${esc(lbl(window.ACC, k))}</small></span>
+        <span class="acc__v">${ok ? tgs(s) : '—'}</span>
+        <span class="acc__d">${ok && p ? delta(s, p) : `<span class="delta delta--flat">${ok ? '—' : t('pay_nodata')}</span>`}</span>
+        <span class="acc__bar">${wbar('acc_' + k, ok ? Math.max(s / tot, .006) : 0)}</span>
+      </button>`;
+    }).join('');
+    host.onclick = e => {
+      const b = e.target.closest('.acc'); if (!b || b.dataset.k === st.acc) return;
+      st.acc = b.dataset.k; st.typesAll = false; st.typeOpen = null; st.regAll = false;
+      $$('.acc', host).forEach(x => x.setAttribute('aria-selected', String(x === b)));
+      renderAccDetail(true);
+      if (charts.acc) charts.acc.setOption(accOption(), { replaceMerge: ['series'] });
+    };
+    if (host.closest('.is-in')) growBars(host);
+  }
+
+  function renderAccDetail(swap) {
+    const k = st.acc, m = st.pm, A = PD.acc[k], ok = accOk(k, m);
+    const s = accSum(k, m), c = accSum(k, m, 0), ret = A.ret[m], p = m > 0 && accOk(k, m - 1) ? accSum(k, m - 1) : 0;
+    const box = $('#accDetail'); box.style.setProperty('--c', ACC_COL[k]);
+    $('#accHead').innerHTML = `<span class="acc__dot"></span><h3>${esc(lbl(window.ACC, k + '_f'))}</h3>
+      <span class="accd__share">${ok ? `<b>${pct(s / allSum(m) * 100)}</b> ${t('pay_share_month')}` : t('pay_nodata')}</span>`;
+    $('#accStats').innerHTML = ok ? [
+      [cval('a_sum', s), t('acc_sum', { m: mon(m) }), p ? delta(s, p) : ''],
+      [cval('a_cnt', c, 'cnt'), t('acc_cnt'), ''],
+      [cval('a_avg', c ? s / c : 0), t('pay_avg'), ''],
+      [cval('a_ytd', ytdSum(k, m)), t('acc_ytd'), ''],
+      [ret ? cval('a_ret', ret[1]) : '—', t('acc_ret'), ret ? `<small>${t('acc_ret_note', { c: n(ret[0]), p: pct(ret[1] / s * 100, 3) })}</small>` : '']
+    ].map(([v, l, x]) => `<div class="astat"><b>${v}</b><span>${l}</span>${x}</div>`).join('') : `<p class="accd__none">${t('pay_nodata')}</p>`;
+    runCounters($('#accStats'), true);
+
+    const banks = A.banks.map(([nm, arr]) => [nm, arr[m] || 0]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    const bt = banks.reduce((a, x) => a + x[1], 0) || 1, bmax = banks.length ? banks[0][1] : 1;
+    $('#accBanksNote').textContent = t('acc_banks_note', { m: mon(m) });
+    const bl = $('#accBanks'); bl.classList.remove('is-in'); $('#accBankStrip').classList.remove('is-in');
+    $('#accBankStrip').innerHTML = banks.map(([nm, v]) => `<i style="flex-grow:${v / bt};--c:${bankCol(nm)}" title="${esc(bankName(nm))} · ${pct(v / bt * 100)}"></i>`).join('');
+    bl.innerHTML = banks.map(([nm, v], i) => `<li class="bar-row bar-row--dot" style="--i:${i};--c:${bankCol(nm)}">
+        <span class="bar-row__name">${esc(bankName(nm))}</span><span class="bar-row__v">${pct(v / bt * 100)}</span>
+        <span class="bar-row__track"><i style="--w:${Math.max(v / bmax, .01)}"></i></span></li>`).join('') || `<li class="accd__none">${t('pay_nodata')}</li>`;
+    requestAnimationFrame(() => requestAnimationFrame(() => { bl.classList.add('is-in'); $('#accBankStrip').classList.add('is-in'); }));
+
+    renderTypes();
+    if (swap) { box.classList.remove('is-swap'); void box.offsetWidth; box.classList.add('is-swap'); }
+  }
+  const BANK_COL = {
+    'Halyk Bank': '#3cc47e', 'Kaspi Bank': '#f2574a', 'Казпочта': '#4b8ff0', 'Банк ЦентрКредит': '#55c6dc',
+    'ForteBank': '#c962dc', 'Home Credit Bank': '#f28f6b', 'Freedom Bank': '#9bd86b', 'Jysan Bank': '#f5a33c',
+    'Bank RBK': '#7083f2', 'Bereke Bank': '#2fb8a4', 'Alatau City Bank': '#e6c45a', 'Евразийский банк': '#d9506e',
+    'Kassa Nova': '#a490f6', __other: '#6f8a7e', __hold: '#4a5b54'
+  };
+  const bankCol = nm => BANK_COL[nm] || '#6f8a7e';
+  /* Виды выплат по регионам лежат в отдельном файле: он нужен, только когда вид раскрыли */
+  let typesPromise;
+  const loadTypes = () => typesPromise || (typesPromise = loadScript('data-types.js?v=2'));
+  const CODES = Object.keys(window.BRANCH);
+
+  function regBars(rows, color, max) {
+    const top = max || Math.max(...rows.map(r => r.s), 1);
+    return rows.map((r, i) => `<li class="bar-row" style="--i:${i};--c:${color}">
+      <span class="bar-row__name">${esc(regionName(CODES[r.i]))}</span>
+      <span class="bar-row__v"><small>${n(r.c)}</small>${tgs(r.s)}</span>
+      <span class="bar-row__track"><i style="--w:${Math.max(r.s / top, .01)}"></i></span></li>`).join('');
+  }
+  const showBars = host => requestAnimationFrame(() => requestAnimationFrame(() => $$('.bars, .mcols', host).forEach(x => x.classList.add('is-in'))));
+
+  function renderTypes() {
+    const k = st.acc, host = $('#accTypes'), A = PD.acc[k], has = A.types.length > 0;
+    if (!accOk(k, st.pm)) { host.innerHTML = ''; return; }
+    const view = has ? st.accView : 'regs';
+    host.innerHTML = `<div class="panel__head tview"><h4>${t(view === 'types' ? 'acc_types' : 'acc_regs')}</h4>
+      ${has ? '<div class="seg seg--sm" role="tablist" id="accViewTabs"></div>' : `<span>${t('acc_regs_note', { m: mon(st.pm) })}</span>`}</div><div id="accBody"></div>`;
+    if (has) seg($('#accViewTabs'), [['types', t('acc_types')], ['regs', t('acc_regs')]], view, id => { if (id !== st.accView) { st.accView = id; renderTypes(); } });
+    (view === 'types' ? renderTypeList : renderRegList)(k, $('#accBody'));
+  }
+  function renderRegList(k, host) {
+    const rows = PD.acc[k].reg[st.pm].map(([c, s], i) => ({ i, c, s })).sort((a, b) => b.s - a.s);
+    host.innerHTML = `<ol class="bars bars--2">${regBars(rows, ACC_COL[k])}</ol>`;
+    showBars(host);
+  }
+  function renderTypeList(k, host) {
+    const m = st.pm, A = PD.acc[k], LIMIT = 8;
+    const rows = A.types.map(([nm, , cnt, sum]) => ({ nm, c: cnt[m] || 0, s: sum[m] || 0 })).filter(r => r.s > 0).sort((a, b) => b.s - a.s);
+    const tot = rows.reduce((a, r) => a + r.s, 0) || 1;
+    if (st.typeOpen && rows.findIndex(r => r.nm === st.typeOpen) >= LIMIT) st.typesAll = true;
+    const list = st.typesAll ? rows : rows.slice(0, LIMIT);
+    host.innerHTML = `
+      <p class="thint">${t('types_hint', { m: mon(m), c: rows.length })}</p>
+      <div class="trow__b trow__b--head" aria-hidden="true"><span>${t('col_type')}</span><span></span><span>${t('col_cnt')}</span><span>${t('col_avg')}</span><span>${t('col_sum')}</span><span></span></div>
+      <div class="tlist">${list.map((r, i) => `<div class="trow${i >= LIMIT ? ' trow--new' : ''}" data-nm="${esc(r.nm)}" style="--i:${i >= LIMIT ? i - LIMIT : i}">
+        <button type="button" class="trow__b" aria-expanded="false">
+          <span class="trow__n">${esc(typeName(r.nm))}</span>
+          <span class="trow__bar"><i>${wbar('ty_' + k + r.nm, Math.max(r.s / rows[0].s, .006))}</i><em>${pct(r.s / tot * 100)}</em></span>
+          <span class="trow__c">${n(r.c)}<small> ${t('ppl')}</small></span>
+          <span class="trow__a"><small>${t('col_avg')} </small>${r.c ? tgs(r.s / r.c) : '—'}</span>
+          <span class="trow__s">${tgs(r.s)}</span>
+          <span class="trow__x" aria-hidden="true"></span>
+        </button></div>`).join('')}</div>
+      ${rows.length > LIMIT ? `<button type="button" class="more" id="typesMore">${st.typesAll ? t('collapse') : t('show_all', { n: rows.length })}</button>` : ''}
+      ${k === 'rb' ? `<p class="thint thint--foot">${t('types_foot')}</p>` : ''}`;
+    growBars(host);
+    const more = $('#typesMore');
+    if (more) more.onclick = () => { st.typesAll = !st.typesAll; if (!st.typesAll) st.typeOpen = null; renderTypeList(k, host); };
+    $('.tlist', host).onclick = e => {
+      const b = e.target.closest('.trow__b'); if (!b) return;
+      const row = b.parentElement, y = b.getBoundingClientRect().top, open = st.typeOpen !== row.dataset.nm;
+      $$('.tdet', host).forEach(x => x.remove()); $$('.trow__b[aria-expanded="true"]', host).forEach(x => x.setAttribute('aria-expanded', 'false'));
+      st.typeOpen = open ? row.dataset.nm : null; st.regAll = false;
+      if (open) openType(k, row, true);
+      const d = b.getBoundingClientRect().top - y; if (d) scrollBy(0, d);   // строка под пальцем остаётся на месте
+    };
+    const cur = st.typeOpen && $$('.trow', host).find(x => x.dataset.nm === st.typeOpen);
+    if (cur) openType(k, cur, false);
+  }
+  /* Раскрытый вид: помесячно, состав (у Е-собеса) и регионы */
+  function openType(k, row, fresh) {
+    const nm = row.dataset.nm, m = st.pm, A = PD.acc[k], [, , cnt, sum] = A.types.find(x => x[0] === nm), col = ACC_COL[k];
+    $('.trow__b', row).setAttribute('aria-expanded', 'true');
+    const max = Math.max(...sum), kinds = ((A.kinds || {})[nm] || []).map(([kn, c, s]) => ({ kn, c: c[m], s: s[m] })).filter(x => x.s > 0 && x.kn !== '16 декабря').sort((a, b) => b.s - a.s);
+    const ytd = sum.slice(0, m + 1).reduce((a, x) => a + x, 0);
+    const d = document.createElement('div'); d.className = 'tdet' + (fresh ? ' is-fresh' : '');
+    d.innerHTML = `
+      <div class="tdet__l">
+        <div class="tdet__h"><h5>${t('td_months')}</h5><span>${t('acc_ytd')}: <b>${tgs(ytd)}</b></span></div>
+        <div class="mcols">${sum.map((v, i) => `<button type="button" data-m="${i}" aria-pressed="${i === m}" aria-label="${esc(cap(mon(i)))}: ${v ? tgs(v) + ', ' + n(cnt[i]) + ' ' + t('acc_cnt') : t('pay_nodata')}" style="--h:${v ? Math.max(v / max, .02) : 0};--i:${i}"><b>${v && i === m ? tgs(v) : ''}</b><i></i><span>${mon(i, 'short')}</span></button>`).join('')}</div>
+        ${kinds.length ? `<h5>${t('td_kinds')}</h5><ol class="bars">${kinds.map((x, i) => `<li class="bar-row" style="--i:${i};--c:${col}"><span class="bar-row__name">${esc(kindName(x.kn))}</span><span class="bar-row__v"><small>${n(x.c)}</small>${tgs(x.s)}</span><span class="bar-row__track"><i style="--w:${Math.max(x.s / kinds[0].s, .01)}"></i></span></li>`).join('')}</ol>` : ''}
+      </div>
+      <div class="tdet__r" data-regs></div>`;
+    row.appendChild(d);
+    $('.mcols', d).onclick = e => { const b = e.target.closest('button'); if (b && sum[+b.dataset.m]) { st.payFocus = true; setMonth(+b.dataset.m, true); } };
+    if (fresh) showBars(d); else $$('.bars, .mcols', d).forEach(x => x.classList.add('is-in'));
+    const fill = () => { if (d.isConnected) typeRegs($('[data-regs]', d), k, nm, col); };
+    if (window.PAYT) fill(); else { $('[data-regs]', d).innerHTML = `<h5>${t('acc_regs')}</h5><p class="thint">${t('loading')}</p>`; loadTypes().then(fill, () => { typesPromise = null; $('[data-regs]', d).innerHTML = `<p class="thint">${t('load_err')}</p>`; }); }
+  }
+  function typeRegs(host, k, nm, col) {
+    const T = window.PAYT[k][nm], head = `<div class="tdet__h"><h5>${t('acc_regs')}</h5><span>${mon(st.pm)}</span></div>`;
+    if (!T) { host.innerHTML = head + `<p class="thint">${t('regs_few')}</p>`; return; }
+    const C = T[0][st.pm] || [], S = T[1][st.pm] || [], TOP = 7;
+    const rows = C.map((c, i) => ({ i, c, s: S[i] * 1000 })).filter(r => r.c > 0).sort((a, b) => b.s - a.s), hid = C.filter(c => c < 0).length;
+    const draw = () => {
+      host.innerHTML = head + (rows.length ? `<ol class="bars">${regBars(st.regAll ? rows : rows.slice(0, TOP), col, rows[0].s)}</ol>` : '') +
+        (hid && (st.regAll || rows.length <= TOP) ? `<p class="thint">${t('regs_hidden', { n: hid })}</p>` : '') +
+        (rows.length > TOP ? `<button type="button" class="more more--sm">${st.regAll ? t('collapse') : t('regs_all', { n: rows.length })}</button>` : '');
+      const b = $('.more', host); if (b) b.onclick = () => { st.regAll = !st.regAll; draw(); };
+      showBars(host);
+    };
+    draw();
+  }
+
+  /* ---------- Помощь к памятным датам (Е-собес) ---------- */
+  const kindName = s => window.HOLS[s] ? `${window.HOLS[s].d[st.lang]} · ${window.HOLS[s].n[st.lang]}` : typeName(s);
+  const HOL = Object.keys(window.HOLS).map(id => {
+    const x = PD.acc.esobes.kinds['Памятные и праздничные даты'].find(r => r[0] === id);
+    return { id, cnt: x[1], sum: x[2], c: x[1].reduce((a, v) => a + v, 0), s: x[2].reduce((a, v) => a + v, 0) };
+  });
+  const narrow = matchMedia('(max-width: 860px)');
+  /* На телефоне карточка раскрывается прямо под нажатой датой, на компьютере — под графиком */
+  function placeHolCard() {
+    const card = $('#holCard'), cur = $('.hcol[aria-selected="true"]', $('#holCols'));
+    if (narrow.matches && cur) cur.after(card); else $('.hol').appendChild(card);
+  }
+  narrow.addEventListener('change', placeHolCard);
+  function renderHol(animate) {
+    $('.hol').appendChild($('#holCard'));
+    const tot = HOL.reduce((a, x) => a + x.s, 0), cnt = HOL.reduce((a, x) => a + x.c, 0), max = Math.max(...HOL.map(x => x.s)), m = tg(tot);
+    $('#holTot').innerHTML = `${num(m.v, { dec: m.dec })}<small>${m.u}</small>`;
+    $('#holCnt').textContent = t('hol_cnt', { n: n(cnt), p: pct(tot / ytdSum('esobes', LASTM) * 100, 0) });
+    $('#holCols').innerHTML = HOL.map((x, i) => `<button type="button" role="tab" class="hcol" data-id="${esc(x.id)}" aria-selected="${x.id === st.hol}" style="--h:${Math.max(x.s / max, .02)};--i:${i}">
+      <span class="hcol__v"><b>${fx(tg(x.s).v, tg(x.s).dec)}</b> <span>${tg(x.s).u}</span></span><span class="hcol__bar"><i></i></span><span class="hcol__d">${esc(window.HOLS[x.id].d[st.lang]).replace(/ (?=[^ ]+$)/, ' <br>')}</span></button>`).join('');
+    $('#holCols').onclick = e => { const b = e.target.closest('.hcol'); if (!b || b.dataset.id === st.hol) return; st.hol = b.dataset.id; $$('.hcol', $('#holCols')).forEach(x => x.setAttribute('aria-selected', String(x === b))); const y = b.getBoundingClientRect().top; renderHolCard(true); placeHolCard(); const d = b.getBoundingClientRect().top - y; if (d) scrollBy(0, d); };
+    renderHolCard(animate); placeHolCard();
+    armCounters($('.hol'));
+  }
+  function renderHolCard(swap) {
+    const x = HOL.find(h => h.id === st.hol), box = $('#holCard');
+    const when = x.sum.map((v, i) => [i, v]).filter(r => r[1] >= x.s * .01).map(([i, v]) => `${mon(i)} <b>${tgs(v)}</b>`).join('&nbsp;· ');
+    box.innerHTML = `<div class="hol__name"><span>${esc(window.HOLS[x.id].d[st.lang])}</span><h4>${esc(window.HOLS[x.id].n[st.lang])}</h4></div>
+      <dl><div><dt>${t('hol_sum')}</dt><dd>${tgs(x.s)}</dd></div><div><dt>${t('hol_pays')}</dt><dd>${n(x.c)}</dd></div><div><dt>${t('pay_avg')}</dt><dd>${tgs(x.s / x.c)}</dd></div></dl>
+      <p>${t('hol_when')}: ${when}</p>`;
+    if (swap) { box.classList.remove('is-swap'); void box.offsetWidth; box.classList.add('is-swap'); }
+  }
+
+  function payOption() {
+    const xs = Array.from({ length: PD.months }, (_, m) => mon(m, 'short'));
+    return {
+      textStyle: baseText, animationDuration: 1400, animationEasing: 'cubicOut', animationDurationUpdate: 500,
+      grid: { left: 4, right: 8, top: 16, bottom: 4, containLabel: true },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(214,255,236,.04)' } },
+        formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b> · ${tgs(allSum(ps[0].dataIndex))}<br>` +
+          ps.filter(p => p.value).reverse().map(p => `${p.marker}${esc(p.seriesName)}: ${tgs(accSum(ACC_IDS[p.seriesIndex], p.dataIndex))}`).join('<br>') },
+      xAxis: { type: 'category', data: xs, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
+      yAxis: { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint } },
+      series: ACC_IDS.map(k => ({
+        name: lbl(window.ACC, k + '_s'), type: 'bar', stack: 'all', barMaxWidth: 38,
+        itemStyle: { color: ACC_COL[k] },
+        data: xs.map((_, m) => ({ value: accOk(k, m) ? +(accSum(k, m) / 1e9).toFixed(2) : 0, itemStyle: { opacity: !st.payFocus || m === st.pm ? 1 : .16 } }))
+      }))
+    };
+  }
+  function accOption() {
+    const k = st.acc, xs = Array.from({ length: PD.months }, (_, m) => mon(m, 'short'));
+    const max = Math.max(...xs.map((_, m) => accSum(k, m))), div = max >= 1e9 ? 1e9 : 1e6;
+    return {
+      textStyle: baseText, animationDuration: 1200, animationEasing: 'cubicOut', animationDurationUpdate: 600,
+      grid: { left: 4, right: 4, top: 30, bottom: 4, containLabel: true },
+      legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: COL.soft }, data: [t('legend_sum'), t('legend_cnt')] },
+      tooltip: { ...tooltipBase, trigger: 'axis', formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b><br>` +
+        (accOk(k, ps[0].dataIndex) ? `${t('legend_sum')}: ${tgs(accSum(k, ps[0].dataIndex))}<br>${t('legend_cnt')}: ${n(accSum(k, ps[0].dataIndex, 0))}` : t('pay_nodata')) },
+      xAxis: { type: 'category', data: xs, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
+      yAxis: [
+        { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint, formatter: v => fx(v, 0) } },
+        { type: 'value', scale: true, splitLine: { show: false }, axisLabel: { show: false } }
+      ],
+      series: [
+        { name: t('legend_sum'), type: 'bar', barMaxWidth: 30, itemStyle: { color: ACC_COL[k], borderRadius: [6, 6, 0, 0] },
+          data: xs.map((_, m) => accOk(k, m) ? { value: +(accSum(k, m) / div).toFixed(2), itemStyle: { opacity: !st.payFocus || m === st.pm ? 1 : .25 } } : null) },
+        { name: t('legend_cnt'), type: 'line', yAxisIndex: 1, smooth: .3, symbol: 'circle', symbolSize: 7, connectNulls: false,
+          lineStyle: { color: COL.ink, width: 2 }, itemStyle: { color: COL.ink, borderColor: '#08130f', borderWidth: 2 },
+          data: xs.map((_, m) => accOk(k, m) ? accSum(k, m, 0) : null) }
+      ]
+    };
+  }
+
+  function renderSaving() {
+    const save = PD.econ.reduce((a, r) => a + r[1], 0), m = tg(save), [out, pay] = window.FEES.merge;
+    $('#saveTot').innerHTML = `${num(m.v, { dec: m.dec })}<small>${m.u}</small>`;
+    const bar = (cls, v, l) => `<div class="mg mg--${cls}" style="--w:${v / out}"><span>${l}</span><b>${num(v / 1e6, { dec: 1 })}<small>${t('mln')}</small></b><i></i></div>`;
+    $('#merge').innerHTML = bar('out', out, t('mg_out')) + bar('pay', pay, t('mg_pay'));
+    const avg = tg(save / PD.econ.length);
+    const row = (cls, v, l) => `<div class="sv sv--${cls}"><b>${v}</b><span>${l}</span></div>`;
+    $('#saveRows').innerHTML = row('less', `${num((out - pay) / 1e6, { dec: 1 })}<small>${t('mln')}</small>`, t('mg_less')) +
+      row('per', num(out / pay, { dec: 1 }), t('mg_per')) + row('save', `${num(avg.v, { dec: 0 })}<small>${avg.u}</small>`, t('mg_avg'));
+    armCounters($('.saving'));
+  }
+
+  /* ---------- Комиссии банкам: январь–октябрь ---------- */
+  const WAY_COL = { card: COL.accent, acc: COL.sky, vil: COL.gold, home: COL.coral };
+  function renderFees() {
+    const F = window.FEES, m = tg(F.sum), free = F.banks.filter(b => !b[2]), fc = free.reduce((a, b) => a + b[1], 0);
+    $('#feeTot').innerHTML = `${num(m.v, { dec: m.dec })}<small>${m.u}</small>`;
+    $('#feeLead').textContent = t('fee_lead', { n: fx(F.cnt / 1e6, 1) });
+    $('#feeFree').innerHTML = t('fee_free', { n: fx(fc / 1e6, 1), p: pct(fc / F.cnt * 100, 0), b: free.map(b => esc(bankName(b[0]))).join(', ') });
+    const LIMIT = 6, list = st.feeAll ? F.banks : F.banks.slice(0, LIMIT);
+    $('#feeBanks').innerHTML = list.map(([nm, c, s], i) => `<li class="bar-row bar-row--dot${i >= LIMIT ? ' trow--new' : ''}" style="--i:${i >= LIMIT ? i - LIMIT : i};--c:${bankCol(nm)}">
+      <span class="bar-row__name">${esc(bankName(nm))}</span><span class="bar-row__v"><small>${cnts(c)}</small>${s ? tgs(s) : `<em class="free">${t('fee_zero')}</em>`}</span>
+      <span class="bar-row__track"><i style="--w:${Math.max(c / F.banks[0][1], .004)}"></i></span></li>`).join('');
+    $('#feeMore').innerHTML = `<button type="button" class="more more--sm">${st.feeAll ? t('collapse') : t('fee_all', { n: F.banks.length })}</button>`;
+    $('#feeMore .more').onclick = () => { st.feeAll = !st.feeAll; renderFees(); };
+    const top = F.ways[0][1];
+    $('#feeWays').innerHTML = F.ways.map(([id, c, tr], i) => `<li class="bar-row bar-row--dot" style="--i:${i};--c:${WAY_COL[id]}">
+      <span class="bar-row__name">${t('way_' + id)}</span><span class="bar-row__v"><small>${fx(tr, tr % 1 ? 2 : 0)} ₸</small>${cnts(c)}</span>
+      <span class="bar-row__track"><i style="--w:${Math.max(c / top, .004)}"></i></span></li>`).join('');
+    const hs = F.home.reduce((a, h) => a + h[1], 0);
+    $('#feeHome').innerHTML = `<h5>${t('home_title', { n: n(hs) })}</h5><div class="fhome__bar" aria-hidden="true">${F.home.map(([, c], i) => `<i style="flex-grow:${c / hs};opacity:${[1, .6, .32][i]}"></i>`).join('')}</div>
+      <dl>${F.home.map(([id, c], i) => `<div><dt><i style="opacity:${[1, .6, .32][i]}"></i>${t('home_' + id)}</dt><dd>${pct(c / hs * 100, 0)}</dd></div>`).join('')}</dl>`;
+    armCounters($('.fees'));
+  }
+
+  /* ---------- Доходы и план: январь–ноябрь ---------- */
+  function renderIncome() {
+    const I = window.INCOME, m = tg(I.fact), p = I.fact / I.plan;
+    $('#incTot').innerHTML = `${num(m.v, { dec: m.dec })}<small>${m.u}</small>`;
+    $('#incLeft').innerHTML = t('inc_left', { a: tgs(I.plan - I.fact), b: tgs(I.fact / I.months) });
+    $('#incAll').innerHTML = `<b>${num(p * 100, { dec: 1 })}<small>%</small></b><span>${t('inc_of', { p: tgs(I.plan) })}</span><i class="inc__bar"><i style="--w:${p}"></i></i>`;
+    $('#incSrc').innerHTML = I.src.map(([id, v, pl], i) => `<li style="--i:${i}"><span>${t('inc_' + id)}</span><b>${pct(v / pl * 100)}</b>
+      <i class="inc__bar"><i style="--w:${v / pl}"></i></i><em>${t('inc_row', { a: `<strong>${tgs(v)}</strong>`, b: tgs(pl) })}</em></li>`).join('');
+    armCounters($('.income'));
+  }
+
+
+  /* ---------- 1в. Социальные риски → выплаты ---------- */
+  const RISKS = [
+    ['old', COL.accent, { rb: ['Солидарные пенсии', 'Базовая пенсия', 'ГСП по возрасту'], all: ['enpf'] },
+      '<circle cx="10" cy="4.5" r="2"/><path d="M10 8v5l-3 7M10 13l3 7M10 9.5l4 2M16 11.5V21"/>'],
+    ['dis', COL.violet, { rb: ['ГСП по инвалидности', 'Лица с инвалидностью 1–2 гр. (спец.)', 'Лица с инвалидностью 3 гр. (спец.)', 'Уход за лицом с инвалидностью 1 гр.', 'Матери ребёнка с инвалидностью', 'Дети с инвалидностью до 7 лет'], gfss: ['Утрата трудоспособности'] },
+      '<circle cx="11" cy="4" r="2"/><path d="M11 7.5V13h5l2 6"/><path d="M8 10.5a6 6 0 1 0 7.5 8"/>'],
+    ['loss', COL.sky, { rb: ['ГСП по потере кормильца', 'Семьи погибших военнослужащих'], gfss: ['Потеря кормильца'] },
+      '<circle cx="8" cy="5" r="2"/><circle cx="16.5" cy="8" r="1.6"/><path d="M4.5 21v-6.5L8 10.5l3.5 4V21M14 21v-5l2.5-3 2.5 3v5"/>'],
+    ['mat', '#f29cc0', { rb: ['Многодетным матерям (4+ детей)', 'Многодетные матери с «Алтын алқа» и «Күміс алқа»', 'Уход за ребёнком до 1,5 лет', 'Единовременное при рождении'], gfss: ['Уход за ребёнком до 1,5 лет', 'Беременность и роды, усыновление'] },
+      '<circle cx="12" cy="7" r="3.5"/><path d="M5.5 21c.5-4 3.2-6.5 6.5-6.5s6 2.5 6.5 6.5"/><path d="M10.6 7h.01M13.4 7h.01"/>'],
+    ['job', COL.gold, { gfss: ['Потеря работы'] },
+      '<rect x="3" y="7.5" width="18" height="12.5" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>'],
+    ['inc', COL.coral, { all: ['asp', 'esobes'] },
+      '<path d="M4 7.5h14.5A1.5 1.5 0 0 1 20 9v9.5a1.5 1.5 0 0 1-1.5 1.5H4z"/><path d="M4 7.5 15 4.5v3M14.5 14h3"/>'],
+    ['work', '#5fd4c4', { rb: ['Спецгоспособие: особо вредные условия', 'Спецгоспособие: вредные условия (2)'], all: ['ssv'] },
+      '<path d="M3 18.5h18M5 18.5V16a7 7 0 0 1 14 0v2.5M10 9V6.5h4V9"/>']
+  ];
+  const typeSum = (k, name, m) => { const ty = PD.acc[k].types.find(x => x[0] === name); return ty ? ty[3][m] || 0 : 0; };
+  const riskSum = (def, m) => Object.entries(def).reduce((s, [k, list]) =>
+    s + (k === 'all' ? list.reduce((a, x) => a + accSum(x, m), 0) : list.reduce((a, nm) => a + typeSum(k, nm, m), 0)), 0);
+  const riskIncl = def => Object.entries(def).flatMap(([k, list]) => k === 'all' ? list.map(x => lbl(window.ACC, x + '_f')) : list.map(typeName));
+  function renderRisks(animate) {
+    const m = st.pm, tot = allSum(m) || 1, sums = RISKS.map(r => riskSum(r[2], m)), max = Math.max(...sums) || 1;
+    const host = $('#riskGrid');
+    host.innerHTML = RISKS.map(([id, col, def, icon], i) => `
+      <article class="risk${i === 0 ? ' risk--big' : ''}" style="--c:${col};--i:${i}">
+        <span class="risk__ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
+        <h3>${t('r_' + id)}</h3>
+        <b class="risk__v">${cval('r_' + id, sums[i])}</b>
+        <span class="risk__p"><b>${pct(sums[i] / tot * 100)}</b> ${t('risk_of')}</span>
+        <span class="risk__bar">${wbar('risk_' + id, Math.max(sums[i] / max, .008))}</span>
+        <p class="risk__incl"><span>${t('risk_incl')}:</span> ${riskIncl(def).map(esc).join(' · ')}</p>
+      </article>`).join('');
+    runCounters(host, animate);
+    if (host.closest('.is-in') || host.classList.contains('is-in')) growBars(host);
+  }
+
+  /* ---------- Таймлапс на карте: январь → ноябрь ---------- */
+  let tlOn = false, tlTimer = 0;
+  function tlRender() {
+    $('#tlMonth').textContent = cap(mon(st.mapM)) + ' 2026';
+    $('#tlBtn').textContent = tlOn ? t('tl_stop') : t('tl_play');
+    $('#tlBtn').setAttribute('aria-pressed', String(tlOn));
+  }
+  function tlStop() { tlOn = false; clearTimeout(tlTimer); tlRender(); }
+  function tlStep() {
+    tlRender(); updateMap(true);
+    if (st.region) renderCard(st.region, false);
+    if (tlOn && st.mapM < LASTM) tlTimer = setTimeout(() => { st.mapM++; tlStep(); }, 1000);
+    else tlStop();
+  }
+  function bindTimelapse() {
+    $('#tlBtn').addEventListener('click', () => {
+      if (tlOn) { tlStop(); return; }
+      tlOn = true; st.mapM = 0; tlStep();
+    });
+  }
+
+  /* ---------- Графики: создать, когда раздел виден ---------- */
+  let libPromise;
+  const loadScript = src => new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.appendChild(s); });
+  const loadLib = () => libPromise || (libPromise = loadScript('vendor/echarts.min.js').then(() => loadScript('vendor/kz-map.js')));
+  function makeChart(id, optFn, after) {
+    const el = document.getElementById(id);
+    const c = echarts.init(el, null, { renderer: 'canvas' });
+    c.setOption(optFn());
+    new ResizeObserver(() => c.resize()).observe(el);
+    after && after(c);
+    return c;
+  }
+  const chartInits = {
+    growthChart: () => { charts.growth = makeChart('growthChart', growthOption); },
+    payChart: () => { charts.pay = makeChart('payChart', payOption, c => c.on('click', p => pickMonth(p.dataIndex))); },
+    accChart: () => { charts.acc = makeChart('accChart', accOption, c => c.on('click', p => pickMonth(p.dataIndex))); },
+    donutChart: () => {
+      charts.donut = makeChart('donutChart', donutOption, c => {
+        c.on('click', p => pickChannel(p.dataIndex));
+      });
+    },
+    mapChart: () => {
+      echarts.registerMap('kz', window.KZ_GEO);
+      charts.map = makeChart('mapChart', mapOption, c => {
+        c.on('mouseover', p => { if (byCode[p.name]) selectRegion(p.name, false); });
+        c.on('click', p => { if (byCode[p.name]) selectRegion(p.name, true); });
+      });
+      tweenMap();
+    }
+  };
+
+  /* ---------- Появление при прокрутке ---------- */
+  function observe() {
+    const io = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const el = e.target;
+        io.unobserve(el);
+        el.classList.add('is-in');
+        $$('.frows, .bars', el).forEach(x => x.classList.add('is-in'));
+        if (el.matches('.risks, .acclist')) growBars(el);
+        $$('[data-count]', el).forEach(c => { if (pending.has(c)) { pending.delete(c); setCount(c, true); } });
+        if (el.matches('.bars')) el.classList.add('is-in');
+      }
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+    $$('.reveal, .kpis, .recips, .facts, .qsum, .risks').forEach(el => io.observe(el));
+
+    const cio = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        cio.unobserve(e.target);
+        const go = () => chartInits[e.target.id] && chartInits[e.target.id]();
+        Promise.all([loadLib(), document.fonts ? document.fonts.ready : null]).then(go);
+      }
+    }, { rootMargin: '0px 0px -10% 0px', threshold: 0.2 });
+    ['payChart', 'accChart', 'growthChart', 'donutChart', 'mapChart'].forEach(id => cio.observe(document.getElementById(id)));
+  }
+
+  /* ---------- Плавная прокрутка (свои 0,9–2 с) ---------- */
+  let scrollAnim = 0;
+  function smoothScrollTo(y, dur, done) {
+    cancelAnimationFrame(scrollAnim);
+    // y может быть функцией: блоки ниже подгружаются и растут, пока едем, — цель уточняется на ходу
+    const goal = () => Math.max(0, Math.min(typeof y === 'function' ? y() : y, document.documentElement.scrollHeight - innerHeight));
+    const start = scrollY, dist = goal() - start;
+    if (reduced) { scrollTo(0, start + dist); if (done) done(); return; }
+    const time = dur || Math.min(2000, Math.max(900, Math.abs(dist) * 0.5));
+    const t0 = performance.now();
+    const ease = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    const step = now => {
+      const p = Math.min(1, (now - t0) / time);
+      scrollTo(0, start + (goal() - start) * ease(p));
+      if (p < 1) scrollAnim = requestAnimationFrame(step); else if (done) done();
+    };
+    scrollAnim = requestAnimationFrame(step);
+  }
+  ['wheel', 'touchstart', 'keydown'].forEach(ev => addEventListener(ev, e => {
+    if (ev === 'keydown' && ['PageDown', 'PageUp'].includes(e.key)) return;
+    cancelAnimationFrame(scrollAnim); navUnlock();
+  }, { passive: true }));
+
+  /* Активный пункт меню. Пока едем к выбранному разделу, подсвечен он, а не все по пути */
+  let navCur = 'overview', navGoal = null;
+  function navPaint(center) {
+    const id = navGoal || navCur, nav = $('.nav');
+    $$('a', nav).forEach(l => {
+      const on = l.getAttribute('href') === '#' + id, was = l.classList.contains('is-active');
+      l.classList.toggle('is-active', on);
+      if (on) l.setAttribute('aria-current', 'true'); else l.removeAttribute('aria-current');
+      if (on && (!was || center) && nav.scrollWidth > nav.clientWidth)
+        nav.scrollTo({ left: l.offsetLeft - nav.offsetLeft - nav.clientWidth / 2 + l.offsetWidth / 2, behavior: reduced || center ? 'auto' : 'smooth' });
+    });
+  }
+  function navUnlock() { if (navGoal) { navGoal = null; navPaint(); } }
+
+  const sections = () => $$('main > section');
+  const secTop = el => el.id === 'overview' ? 0 : el.getBoundingClientRect().top + scrollY - $('#bar').offsetHeight + 1;
+  function bindNav() {
+    $$('[data-nav]').forEach(a => a.addEventListener('click', e => {
+      e.preventDefault();
+      const target = document.getElementById(a.getAttribute('href').slice(1));
+      if (!target) return;
+      navGoal = target.id; navPaint();
+      // Приехали: если блоки выше успели дорасти, мягко доводим до начала раздела (касание всё отменяет)
+      const settle = left => setTimeout(() => {
+        if (navGoal !== target.id) return;
+        if (left && Math.abs(secTop(target) - scrollY) > 3) smoothScrollTo(() => secTop(target), 350, () => settle(left - 1));
+        else navUnlock();
+      }, 400);
+      smoothScrollTo(() => secTop(target), 0, () => settle(2));
+    }));
+    // Пульт презентации / клавиши PageDown, PageUp — к следующему разделу
+    addEventListener('keydown', e => {
+      if (!['PageDown', 'PageUp'].includes(e.key) || e.target.closest('input, textarea')) return;
+      e.preventDefault();
+      const tops = sections().map(secTop), y = scrollY + 4;
+      const next = e.key === 'PageDown' ? tops.find(v => v > y) : [...tops].reverse().find(v => v < y - 8);
+      if (next !== undefined) smoothScrollTo(next, 1200);
+    });
+    const sio = new IntersectionObserver(entries => {
+      for (const e of entries) if (e.isIntersecting) { navCur = e.target.id; navPaint(); }
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    sections().forEach(s => sio.observe(s));
+    const bar = $('#bar');
+    const onScroll = () => bar.classList.toggle('is-solid', scrollY > 8);
+    addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  }
+
+  /* ---------- Язык ---------- */
+  function renderAll() {
+    applyI18n();
+    renderKpis(); renderMonths(); renderPayKpis(false); renderAccList(); renderAccDetail(false); renderHol(false); renderSaving(); renderFees(); renderIncome(); renderRisks(false); tlRender();
+    renderFlowTabs(); renderFlows(false); renderGrowthText();
+    renderChannels(); renderMetricTabs(); renderTable(); renderCard(st.pinned ? st.region : null, false);
+    renderQuality(); renderOsms();
+  }
+  function bindLang() {
+    $('.lang').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b || b.dataset.lang === st.lang) return;
+      st.lang = b.dataset.lang; localStorage.setItem('sb_lang', st.lang);
+      renderAll(); navPaint(true);
+      if (charts.growth) charts.growth.setOption(growthOption());
+      if (charts.pay) charts.pay.setOption(payOption());
+      if (charts.acc) charts.acc.setOption(accOption());
+      if (charts.donut) charts.donut.setOption(donutOption());
+      if (charts.map) updateMap();
+    });
+  }
+
+  /* ---------- Пометка «условные данные» в начале каждого раздела ---------- */
+  if (window.DEMO) {
+    $$('.hero__lead, .sec__head h2').forEach(el => {
+      const p = document.createElement('span'); p.className = 'demo-note'; p.dataset.i18n = 'demo_note';
+      if (el.matches('h2')) { const w = document.createElement('div'); el.replaceWith(w); w.append(p, el); } else el.after(p);
+    });
+  }
+
+  /* ---------- Старт ---------- */
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  scrollTo(0, 0);
+  renderAll();
+  bindNav(); bindLang(); bindTable(); bindTimelapse();
+  observe();
+  // библиотеку графиков грузим после показа страницы, чтобы первый экран открывался мгновенно
+  addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => loadLib().then(loadTypes).catch(() => {})));
+})();
