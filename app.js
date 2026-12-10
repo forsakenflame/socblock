@@ -9,7 +9,7 @@
   /* ---------- Состояние ---------- */
   const st = {
     lang: localStorage.getItem('sb_lang') === 'kk' ? 'kk' : 'ru',
-    flow: 0, channel: 1, metric: 'pay', reason: 'front',
+    flow: 0, channel: 1, metric: 'appointments', nzSrc: 'all', nz: 'so_job', nzAll: false, eaM: 'app', reason: 'front',
     region: null, pinned: false, sort: { key: 'appointments', dir: 'desc' },
     showAll: false,
     pm: window.PAYD.months - 1, mapM: window.PAYD.months - 1, acc: 'rb', typesAll: false, payFocus: false, accView: 'types', typeOpen: null, regAll: false, feeAll: false, hol: '9 мая'
@@ -264,11 +264,11 @@
   }));
   const byCode = Object.fromEntries(B.map(b => [b.code, b]));
   const METRICS = {
-    pay:          { val: b => regPay(RIDX[b.code], st.mapM), fmt: v => tgs(v), colors: ['#0e2c2a', '#26ad98', '#c6f6ea'], range: () => PAY_RANGE },
     appointments: { val: b => b.app, fmt: n, colors: ['#123a2c', '#35c48f', '#b8f5d8'] },
     refusals:     { val: b => b.ref, fmt: n, colors: ['#2a2a1f', '#d99a3e', '#ffd88a'] },
     refusal_rate: { val: b => b.rate, fmt: v => pct(v), colors: ['#1e2a2a', '#c96a5b', '#ffb4a3'] },
-    returns:      { val: b => b.ret, fmt: n, colors: ['#1c2236', '#7e6be0', '#d6ccff'] }
+    returns:      { val: b => b.ret, fmt: n, colors: ['#1c2236', '#7e6be0', '#d6ccff'] },
+    pay:          { val: b => regPay(RIDX[b.code], st.mapM), fmt: v => tgs(v), colors: ['#0e2c2a', '#26ad98', '#c6f6ea'], range: () => PAY_RANGE }
   };
   const CITY = { KZ71: [71.45, 51.15], KZ75: [76.92, 43.25], KZ79: [69.6, 42.33] };
   const regionName = code => (window.BRANCH[code] || {})[st.lang] || code;
@@ -279,11 +279,15 @@
       st.metric = id; updateMap(); renderTable();
     });
   }
+  function mapPeriod() {
+    $('#mapTl').hidden = st.metric !== 'pay'; $('#mapPer').hidden = st.metric === 'pay';
+    $('#mapPer').textContent = t('map_per', { p: D.period[st.lang] });
+  }
   function mapOption() {
     const m = METRICS[st.metric];
     const vals = B.map(m.val), [min, max] = m.range ? m.range() : [Math.min(...vals), Math.max(...vals)];
     const legend = $('#mapLegend');
-    $('#mapTl').hidden = st.metric !== 'pay';
+    mapPeriod();
     legend.style.setProperty('--l0', m.colors[0]); legend.style.setProperty('--l1', m.colors[2]);
     legend.innerHTML = `<span>${m.fmt(min)}</span><i></i><span>${m.fmt(max)}</span>`;
     return {
@@ -704,7 +708,7 @@
     const cur = st.typeOpen && $$('.trow', host).find(x => x.dataset.nm === st.typeOpen);
     if (cur) openType(k, cur, false);
   }
-  /* Раскрытый вид: помесячно, состав (у Е-собеса) и регионы */
+  /* Раскрытый вид: помесячно, состав (у соцпомощи) и регионы */
   function openType(k, row, fresh) {
     const nm = row.dataset.nm, m = st.pm, A = PD.acc[k], [, , cnt, sum] = A.types.find(x => x[0] === nm), col = ACC_COL[k];
     $('.trow__b', row).setAttribute('aria-expanded', 'true');
@@ -739,7 +743,7 @@
     draw();
   }
 
-  /* ---------- Помощь к памятным датам (Е-собес) ---------- */
+  /* ---------- Помощь к памятным датам (соцпомощь) ---------- */
   const kindName = s => window.HOLS[s] ? `${window.HOLS[s].d[st.lang]} · ${window.HOLS[s].n[st.lang]}` : typeName(s);
   const HOL = Object.keys(window.HOLS).map(id => {
     const x = PD.acc.esobes.kinds['Памятные и праздничные даты'].find(r => r[0] === id);
@@ -897,6 +901,143 @@
     if (host.closest('.is-in') || host.classList.contains('is-in')) growBars(host);
   }
 
+  /* ---------- Назначения по видам: январь–ноябрь ---------- */
+  const NZ = window.NAZ.types.map(([id, src, v, regs]) => ({ id, src, v, regs }));
+  const NG = {
+    old: [COL.accent, ['pens', 'base']], mat: ['#f29cc0', ['birth', 'care1', 'care15', 'so_care', 'so_mat', 'mnogo_mat', 'mnogo_fam']],
+    job: [COL.gold, ['so_job']], dis: [COL.violet, ['gsp_dis', 'disab_child', 'care_dis', 'so_dis']],
+    loss: [COL.sky, ['gsp_loss', 'so_loss']], oth: ['#8fb3a4', ['gg', 'funeral', 'sgp', 'siyap', 'edk', 'regress']]
+  };
+  const ngOf = id => Object.keys(NG).find(g => NG[g][1].includes(id));
+  const nzName = id => id === 'rare' ? t('nz_rare') : lbl(window.NZT, id);
+  const nzCol = id => id === 'rare' ? NG.oth[0] : NG[ngOf(id)][0];
+  const nzTot = NZ.reduce((a, x) => a + x.v, 0);
+  /* Совсем маленькие виды на плитках не разглядеть: собираем их в одну */
+  const nzRare = NZ.filter(x => x.v / nzTot < .004);
+  const nzList = () => {
+    const ok = x => st.nzSrc === 'all' || x.src === st.nzSrc, list = NZ.filter(x => ok(x) && !nzRare.includes(x)), r = nzRare.filter(ok);
+    if (r.length) list.push({ id: 'rare', src: 'rb', v: r.reduce((a, x) => a + x.v, 0), kids: r });
+    return list;
+  };
+  function renderNz(animate) {
+    const rb = NZ.filter(x => x.src === 'rb').reduce((a, x) => a + x.v, 0), gf = nzTot - rb;
+    $('#nzSum').innerHTML = `<div class="nz__tot"><b>${num(nzTot)}</b><span>${t('nz_total')}</span></div>
+      <div class="nz__split"><i style="--f:${rb};--c:${COL.accent}"></i><i style="--f:${gf};--c:${COL.sky}"></i></div>
+      <div class="nz__half" style="--c:${COL.accent}"><b>${num(rb)}</b><em>${pct(rb / nzTot * 100)}</em><span>${t('nz_rb_l')}</span></div>
+      <div class="nz__half" style="--c:${COL.sky}"><b>${num(gf)}</b><em>${pct(gf / nzTot * 100)}</em><span>${t('nz_gfss_l')}</span></div>`;
+    armCounters($('#nzSum'));
+    seg($('#nzTabs'), [['all', t('nz_all')], ['rb', t('nz_rb')], ['gfss', t('nz_gfss')]], st.nzSrc, id => {
+      if (id === st.nzSrc) return;
+      st.nzSrc = id;
+      const l = nzList(); if (!l.some(x => x.id === st.nz)) { st.nz = l.slice().sort((a, b) => b.v - a.v)[0].id; st.nzAll = false; renderNzCard(true); }
+      renderNzKeys(); renderTiles(true);
+    });
+    $('#nzChart').setAttribute('aria-label', t('nz_aria'));
+    renderNzKeys(); renderTiles(false); renderNzCard(animate);
+  }
+  function renderNzKeys() {
+    const l = nzList();
+    $('#nzKeys').innerHTML = Object.entries(NG).map(([g, [c, ids]]) => [g, c, l.filter(x => ids.includes(x.id) || (g === 'oth' && x.id === 'rare')).reduce((a, x) => a + x.v, 0)])
+      .filter(x => x[2]).sort((a, b) => b[2] - a[2]).map(([g, c, v]) => `<li style="--c:${c}">${t('ng_' + g)} <b>${n(v)}</b></li>`).join('');
+  }
+  function pickNz(id) { if (id === st.nz) return; st.nz = id; st.nzAll = false; $$('#nzChart button, #nzChips button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id))); renderNzCard(true); }
+  function renderNzCard(swap) {
+    const x = nzList().find(r => r.id === st.nz), c = nzCol(x.id), el = $('#nzCard'), TOP = 8;
+    const rows = x.kids ? x.kids.slice().sort((a, b) => b.v - a.v).map(k => [nzName(k.id), k.v])
+      : x.regs.map((v, i) => [regionName(CODES[i]), v]).filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]);
+    const hid = x.kids ? 0 : x.regs.filter(v => v < 0).length, list = st.nzAll ? rows : rows.slice(0, TOP);
+    el.style.setProperty('--c', c);
+    el.innerHTML = `<div class="nz__name"><span>${t(x.src === 'rb' ? 'nz_from_rb' : 'nz_from_gfss')}</span><h3>${esc(nzName(x.id))}</h3></div>
+      <div class="nz__num"><b>${n(x.v)}</b><span>${t('nz_share', { p: pct(x.v / nzTot * 100, x.v / nzTot < .01 ? 2 : 1) })}</span></div>
+      <h4>${t(x.kids ? 'nz_rare_h' : 'nz_regs')}</h4>
+      <ol class="bars">${list.map(([nm, v], i) => `<li class="bar-row" style="--i:${i};--c:${c}"><span class="bar-row__name">${esc(nm)}</span><span class="bar-row__v">${n(v)}</span><span class="bar-row__track"><i style="--w:${Math.max(v / rows[0][1], .01)}"></i></span></li>`).join('')}</ol>
+      ${hid && (st.nzAll || rows.length <= TOP) ? `<p class="thint thint--foot">${t('regs_hidden', { n: hid })}</p>` : ''}
+      ${rows.length > TOP ? `<button type="button" class="more more--sm">${st.nzAll ? t('collapse') : t('regs_all', { n: rows.length })}</button>` : ''}`;
+    const b = $('.more', el); if (b) b.onclick = () => { st.nzAll = !st.nzAll; renderNzCard(false); };
+    if (el.classList.contains('is-in')) showBars(el);
+    if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
+  }
+  /* Раскладка плиток: площадь = число назначений, форма ближе к квадрату (алгоритм squarify) */
+  function squarify(list, W, H) {
+    const tot = list.reduce((a, x) => a + x.v, 0), k = W * H / tot, out = [], rest = list.slice();
+    let x = 0, y = 0, w = W, h = H, row = [];
+    const worst = (r, side) => { const a = r.reduce((z, q) => z + q.v * k, 0); return Math.max(...r.map(q => Math.max(side * side * q.v * k / (a * a), a * a / (side * side * q.v * k)))); };
+    const flush = () => {
+      const a = row.reduce((z, q) => z + q.v * k, 0);
+      if (w >= h) { const c = a / h; let o = y; row.forEach(q => { const l = q.v * k / c; out.push({ ...q, x, y: o, w: c, h: l }); o += l; }); x += c; w -= c; }
+      else { const c = a / w; let o = x; row.forEach(q => { const l = q.v * k / c; out.push({ ...q, x: o, y, w: l, h: c }); o += l; }); y += c; h -= c; }
+      row = [];
+    };
+    while (rest.length) {
+      const side = Math.min(w, h);
+      if (!row.length || worst([...row, rest[0]], side) <= worst(row, side)) row.push(rest.shift()); else flush();
+    }
+    if (row.length) flush();
+    return out;
+  }
+  let nzW = 0;
+  function renderTiles(animate) {
+    const host = $('#nzChart'), W = host.clientWidth, H = host.clientHeight; if (!W || !H) return;
+    nzW = W;
+    const few = [];
+    host.innerHTML = squarify(nzList().sort((a, b) => b.v - a.v), W, H).map((r, i) => {
+      const nm = nzName(r.id), long = Math.max(...nm.split(/[\s-]+/).map(x => x.length)), val = n(r.v);
+      const fs = Math.max(11.5, Math.min(18, Math.sqrt(r.w * r.h) / 13)), vs = Math.min(fs * 1.75, (r.w - 22) / (val.length * .66));
+      const lines = Math.ceil(nm.length * fs * .56 / (r.w - 22)), ok = long * fs * .62 < r.w - 20 && vs >= 11 && lines * fs * 1.2 + vs * 1.3 + 20 < r.h;
+      if (!ok) few.push(r);
+      const box = `left:${r.x.toFixed(1)}px;top:${r.y.toFixed(1)}px;width:${r.w.toFixed(1)}px;height:${r.h.toFixed(1)}px`;
+      return `<button type="button" class="tile" data-id="${r.id}" aria-pressed="${r.id === st.nz}" aria-label="${esc(nm)}: ${val}" title="${esc(nm)}: ${val}" style="--c:${nzCol(r.id)};--i:${i};${box}"><span style="font-size:${fs.toFixed(1)}px">${ok ? `${esc(nm)}<b style="font-size:${vs.toFixed(1)}px">${val}</b>` : ''}</span></button>`;
+    }).join('');
+    // что не подписать на плитке, выносим кнопками под картой: так их видно и легко нажать пальцем
+    $('#nzChips').innerHTML = few.map(r => `<button type="button" class="chip" data-id="${r.id}" aria-pressed="${r.id === st.nz}" style="--c:${nzCol(r.id)}">${esc(nzName(r.id))} <b>${n(r.v)}</b></button>`).join('');
+    host.classList.toggle('is-new', !!animate);
+  }
+  function bindNz() {
+    ['#nzChart', '#nzChips'].forEach(x => $(x).addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) pickNz(b.dataset.id); }));
+    new ResizeObserver(() => { if (Math.abs($('#nzChart').clientWidth - nzW) > 1) renderTiles(false); }).observe($('#nzChart'));
+  }
+
+  /* ---------- Филиал ВКО: первое полугодие 2026 к 2025 ---------- */
+  const EA = window.EAST;
+  const EMI = { app: 1, ref: 3, gg: 5 };
+  function cmpRow(i, name, a, b, max, right) {
+    return `<li style="--i:${i};--a:${Math.max(a / max, .008)};--b:${Math.max(b / max, .008)}"><span class="cmp__n">${esc(name)}</span>${right}<span class="cmp__t"><i></i><i></i></span></li>`;
+  }
+  function renderEast() {
+    const per = Math.round(EA.pens / EA.pop * 100);
+    $('#eaPop').innerHTML = `<div class="dots" aria-hidden="true">${Array.from({ length: 100 }, (_, i) => `<i${i < per ? ' class="is-on"' : ''} style="--i:${i}"></i>`).join('')}</div>
+      <p>${t('ea_pop', { n: per })}</p><ul><li><b>${num(EA.pop)}</b><span>${t('ea_pop_n')}</span></li><li><b>${num(EA.pens)}</b><span>${t('ea_pens')}</span></li><li><b>${num(EA.ben)}</b><span>${t('ea_ben')}</span></li></ul>`;
+    $('#eaFacts').innerHTML = [[EA.staff, 'ea_staff'], [EA.depts, 'ea_depts'], [EA.rural, 'ea_rural'], [EA.villages, 'ea_vill']].map(([v, k], i) => `<div class="fact" style="--i:${i}"><b>${num(v)}</b><span>${t(k)}</span></div>`).join('');
+    const sa = EA.src.reduce((a, x) => a + x[1], 0), sb = EA.src.reduce((a, x) => a + x[2], 0), mx = Math.max(...EA.src.map(x => Math.max(x[1] / sa, x[2] / sb)));
+    $('#eaSrc').innerHTML = EA.src.map(([id, a, b], i) => {
+      const d = b / sb * 100 - a / sa * 100;
+      return cmpRow(i, t('es_' + id), a / sa, b / sb, mx, `<span class="cmp__v"><b>${pct(b / sb * 100)}</b><span class="delta delta--flat">${d > 0 ? '+' : d < 0 ? '−' : ''}${d1(Math.abs(d))} ${t('pp')}</span></span>`);
+    }).join('');
+    $('#eaSrcNote').textContent = t('ea_src_note', { a: n(sa), b: n(sb) });
+    seg($('#eaTabs'), Object.keys(EMI).map(k => [k, t('em_' + k)]), st.eaM, id => { if (id !== st.eaM) { st.eaM = id; renderEastDep(true); } });
+    renderEastDep(false);
+    const S = i => EA.dep.reduce((a, d) => a + d[i], 0);
+    $('#eaYear').innerHTML = [['ey_ref', S(3), S(4), COL.accent, false], ['ey_gg', S(5), S(6), COL.sky, false], ['ey_train', ...EA.train, COL.gold, true], ['ey_exec', ...EA.exec, COL.violet, null]].map(([k, a, b, c, good], i) =>
+      `<div class="yc" style="--i:${i};--c:${c};--a:${a / Math.max(a, b)};--b:${b / Math.max(a, b)}"><div class="yc__t"><b>${num(b)}</b>${delta(b, a, good)}<span>${t(k)}</span></div>
+        <div class="yc__v" aria-hidden="true"><span><em>${n(a)}</em><i></i><small>2025</small></span><span><em>${n(b)}</em><i></i><small>2026</small></span></div></div>`).join('');
+    const p = EA.over.back / EA.over.sum, R = 70, Lc = 2 * Math.PI * R;
+    $('#eaOver').innerHTML = `<div class="ring"><svg viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="${R}"/><circle class="ring__p" cx="80" cy="80" r="${R}" style="--l:${Lc};--o:${Lc * (1 - p)}"/></svg><b>${num(p * 100, { dec: 1, suf: '%' })}</b></div>
+      <div class="ea__ot"><h3>${t('ov_title')}</h3><p>${t('ov_of', { s: `<b>${tgs(EA.over.sum)}</b>` })}</p>
+        <dl><div><dt>${t('ov_back')}</dt><dd>${tgs(EA.over.back)}</dd></div><div><dt>${t('ov_left')}</dt><dd>${tgs(EA.over.sum - EA.over.back)}</dd></div></dl></div>
+      <div class="ea__fl"><h3>${t('fl_title')}</h3><p>${t('fl_text')}</p><dl><div><dd>${n(EA.files[0])}</dd><dt>${t('fl_25')}</dt></div><div><dd>${n(EA.files[1])}</dd><dt>${t('fl_26')}</dt></div></dl></div>`;
+    ['#eaPop', '#eaFacts', '#eaYear', '#eaOver'].forEach(x => armCounters($(x)));
+  }
+  function renderEastDep(animate) {
+    const i = EMI[st.eaM], host = $('#eaDep'), rows = EA.dep.slice().sort((a, b) => b[i + 1] - a[i + 1]), max = Math.max(...rows.map(d => Math.max(d[i], d[i + 1])));
+    host.classList.remove('is-in');
+    host.innerHTML = rows.map((d, k) => cmpRow(k, lbl(window.DEPT, d[0]), d[i], d[i + 1], max, `<span class="cmp__v"><small>${n(d[i])}</small><b>${n(d[i + 1])}</b>${delta(d[i + 1], d[i], st.eaM === 'app' ? null : false)}</span>`)).join('');
+    if (animate || host.closest('.is-in')) requestAnimationFrame(() => requestAnimationFrame(() => host.classList.add('is-in')));
+  }
+  const QS_IC = ['<rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 11l1.6 1.6L13 9.8M8.5 16.5h7"/>', '<path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/>', '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3M11 8v3.5M11 14h.01"/>', '<path d="M12 3 5 6v5.5c0 4.4 2.9 7.8 7 9.5 4.1-1.7 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.2 10"/>'];
+  function renderSteps() {
+    $('#qStepList').innerHTML = QS_IC.map((ic, i) => `<li style="--i:${i}"><span class="steps__ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ic}</svg></span><h4>${t('qs_' + (i + 1))}</h4><p>${t('qs_' + (i + 1) + 't')}</p></li>`).join('');
+  }
+
   /* ---------- Таймлапс на карте: январь → ноябрь ---------- */
   let tlOn = false, tlTimer = 0;
   function tlRender() {
@@ -957,13 +1098,13 @@
         const el = e.target;
         io.unobserve(el);
         el.classList.add('is-in');
-        $$('.frows, .bars', el).forEach(x => x.classList.add('is-in'));
+        $$('.frows, .bars, .cmp', el).forEach(x => x.classList.add('is-in'));
         if (el.matches('.risks, .acclist')) growBars(el);
         $$('[data-count]', el).forEach(c => { if (pending.has(c)) { pending.delete(c); setCount(c, true); } });
         if (el.matches('.bars')) el.classList.add('is-in');
       }
     }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
-    $$('.reveal, .kpis, .recips, .facts, .qsum, .risks').forEach(el => io.observe(el));
+    $$('.reveal, .kpis, .recips, .facts, .qsum, .risks, .ea__facts, .ea__year').forEach(el => io.observe(el));
 
     const cio = new IntersectionObserver(entries => {
       for (const e of entries) {
@@ -1052,7 +1193,7 @@
     renderKpis(); renderMonths(); renderPayKpis(false); renderAccList(); renderAccDetail(false); renderHol(false); renderSaving(); renderFees(); renderIncome(); renderRisks(false); tlRender();
     renderFlowTabs(); renderFlows(false); renderGrowthText();
     renderChannels(); renderMetricTabs(); renderTable(); renderCard(st.pinned ? st.region : null, false);
-    renderQuality(); renderOsms();
+    renderQuality(); renderOsms(); renderNz(false); renderEast(); renderSteps(); mapPeriod();
   }
   function bindLang() {
     $('.lang').addEventListener('click', e => {
@@ -1079,7 +1220,7 @@
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   scrollTo(0, 0);
   renderAll();
-  bindNav(); bindLang(); bindTable(); bindTimelapse();
+  bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz();
   observe();
   // библиотеку графиков грузим после показа страницы, чтобы первый экран открывался мгновенно
   addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => loadLib().then(loadTypes).catch(() => {})));
