@@ -268,7 +268,9 @@
     refusals:     { val: b => b.ref, fmt: n, colors: ['#2a2a1f', '#d99a3e', '#ffd88a'] },
     refusal_rate: { val: b => b.rate, fmt: v => pct(v), colors: ['#1e2a2a', '#c96a5b', '#ffb4a3'] },
     returns:      { val: b => b.ret, fmt: n, colors: ['#1c2236', '#7e6be0', '#d6ccff'] },
-    pay:          { val: b => regPay(RIDX[b.code], st.mapM), fmt: v => tgs(v), colors: ['#0e2c2a', '#26ad98', '#c6f6ea'], range: () => PAY_RANGE }
+    pay:          { val: b => regPay(RIDX[b.code], st.mapM), fmt: v => tgs(v), colors: ['#0e2c2a', '#26ad98', '#c6f6ea'], range: () => PAY_RANGE },
+    growth:       { val: b => (b.app / b.appPrev - 1) * 100, fmt: v => (v > 0 ? '+' : v < 0 ? '−' : '') + pct(Math.abs(v)), colors: ['#e0705f', '#1f3b31', '#7be0b4'],
+                    range: () => { const a = Math.max(...B.map(b => Math.abs(b.app / b.appPrev - 1) * 100)); return [-a, a]; } }
   };
   const CITY = { KZ71: [71.45, 51.15], KZ75: [76.92, 43.25], KZ79: [69.6, 42.33] };
   const regionName = code => (window.BRANCH[code] || {})[st.lang] || code;
@@ -292,28 +294,42 @@
     legend.innerHTML = `<span>${m.fmt(min)}</span><i></i><span>${m.fmt(max)}</span>`;
     return {
       textStyle: baseText, animationDurationUpdate: 0,
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => {
-        const b = byCode[p.name]; if (!b) return '';
-        return `<b>${esc(regionName(b.code))}</b><br>${t('m_' + st.metric)}: ${m.fmt(m.val(b))}`;
-      } },
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => byCode[p.name] ? tipRegion(p.name) : '' },
       geo: {
         map: 'kz', roam: false, aspectScale: 0.68, left: 16, right: 16, top: 24, bottom: 48,
         selectedMode: false,
         itemStyle: { borderColor: 'rgba(8,19,15,.9)', borderWidth: 1.2, areaColor: '#163026' },
-        emphasis: { label: { show: false }, itemStyle: { areaColor: 'rgba(233,245,239,.88)', borderColor: '#e9f5ef', borderWidth: 1.5 } },
+        emphasis: { label: { show: lblOn(), color: '#08130f', textBorderWidth: 0, rich: lblRich('#08130f') }, itemStyle: { areaColor: 'rgba(233,245,239,.88)', borderColor: '#e9f5ef', borderWidth: 1.5 } },
         regions: regionsOpt(),
-        label: { show: false }
+        label: { show: lblOn(), formatter: p => CITY[p.name] || !byCode[p.name] ? '' : `{n|${regionName(p.name)}}\n{v|${m.fmt(m.val(byCode[p.name]))}}`,
+          color: COL.ink, textBorderColor: 'rgba(8,19,15,.85)', textBorderWidth: 2.5, rich: lblRich(COL.ink) }
       },
       series: [
         { type: 'map', geoIndex: 0, emphasis: { disabled: true }, select: { disabled: true }, data: B.map(b => ({ name: b.code, value: m.val(b) })) },
         { type: 'effectScatter', coordinateSystem: 'geo', zlevel: 2, rippleEffect: { scale: 3.2, brushType: 'stroke', period: 4 },
           symbolSize: 11, itemStyle: { color: COL.ink, borderColor: '#08130f', borderWidth: 2 },
-          tooltip: { formatter: p => { const b = byCode[p.name]; return `<b>${esc(regionName(b.code))}</b><br>${t('m_' + st.metric)}: ${m.fmt(m.val(b))}`; } },
-          label: { show: true, position: 'right', color: COL.ink, fontSize: 12, fontWeight: 600, textBorderColor: 'rgba(8,19,15,.95)', textBorderWidth: 3, formatter: p => regionName(p.name).replace(/^г\. /, '') },
+          tooltip: { formatter: p => tipRegion(p.name) },
+          label: { show: true, position: 'right', color: COL.ink, fontSize: 12, fontWeight: 600, textBorderColor: 'rgba(8,19,15,.95)', textBorderWidth: 3,
+            formatter: p => regionName(p.name).replace(/^г\. /, '').replace(/ қ\.$/, '') + (lblOn() ? ' · ' + m.fmt(m.val(byCode[p.name])) : '') },
           data: Object.entries(CITY).map(([code, xy]) => ({ name: code, value: xy })) }
       ]
     };
   }
+  /* Подписи с цифрами внутри регионов — когда карта достаточно широкая */
+  const lblOn = () => { const el = $('#mapChart'); return (el ? el.clientWidth : innerWidth) >= 620; };
+  const lblRich = c => ({ n: { color: c, fontSize: 11, lineHeight: 15, opacity: .85 }, v: { color: c, fontSize: 13, fontWeight: 700, lineHeight: 17, fontFamily: 'Golos Text, system-ui, sans-serif' } });
+  const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + pct(Math.abs(v));
+  function tipRegion(code) {
+    const b = byCode[code], i = RIDX[code], mm = st.mapM, pay = regPay(i, mm), ppl = regPay(i, mm, 0);
+    const row = (l, v, x = '') => `<tr><td>${l}</td><td><b>${v}</b>${x ? ` <small>${x}</small>` : ''}</td></tr>`;
+    return `<b class="tip__h">${esc(regionName(code))}</b><table class="tip">` +
+      row(t('m_appointments'), n(b.app), sgn((b.app / b.appPrev - 1) * 100) + ' ' + t('vs25s')) +
+      row(t('m_refusals'), n(b.ref), sgn((b.ref / b.refPrev - 1) * 100) + ' ' + t('vs25s')) +
+      row(t('m_refusal_rate'), pct(b.rate)) + row(t('m_returns'), n(b.ret)) +
+      row(t('tip_pay', { m: mon(mm, 'short') }), tgs(pay), ppl ? cnts(ppl) + ' ' + t('ppl') : '') +
+      `</table><span class="tip__f">${t('tip_click')}</span>`;
+  }
+
   /* Цвета регионов считаем сами, чтобы плавно перетекать от одного показателя к другому */
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -332,7 +348,7 @@
   function regionsOpt() {
     return B.map(b => {
       const on = st.pinned && st.region === b.code;
-      return { name: b.code, itemStyle: { areaColor: rgb(shown[b.code] || BASE), borderColor: on ? COL.gold : 'rgba(8,19,15,.9)', borderWidth: on ? 3 : 1.2 } };
+      return { name: b.code, itemStyle: { areaColor: rgb(shown[b.code] || BASE), borderColor: on ? COL.gold : 'rgba(8,19,15,.9)', borderWidth: on ? 3 : 1.2, opacity: st.region && !on ? .55 : 1 } };
     });
   }
   function paintRegions() { if (charts.map) charts.map.setOption({ geo: { regions: regionsOpt() } }); }
@@ -366,49 +382,93 @@
   }
   function updateMap(fast) { if (charts.map) { charts.map.setOption(mapOption()); tweenMap(fast); } }
 
-  function renderCard(code, swap) {
-    const el = $('#rcard');
-    if (!code) { el.innerHTML = `<p class="rcard__hint">${t('card_hint')}</p>`; return; }
-    const b = byCode[code];
-    const bw = b.ret ? b.back / b.ret * 100 : 50;
-    el.innerHTML = `
-      <h3>${esc(regionName(code))}</h3>
-      <div class="rcard__grid">
-        <div class="rstat"><b>${n(b.app)}</b><span>${t('m_appointments')}</span><div>${delta(b.app, b.appPrev)}</div></div>
-        <div class="rstat"><b>${n(b.ref)}</b><span>${t('m_refusals')}</span><div>${delta(b.ref, b.refPrev, false)}</div></div>
-        <div class="rstat"><b>${pct(b.rate)}</b><span>${t('m_refusal_rate')}</span></div>
-        <div class="rstat"><b>${n(b.ret)}</b><span>${t('m_returns')}</span><div>${b.retPrev ? delta(b.ret, b.retPrev, false) : '<span class="delta delta--flat">0</span>'}</div></div>
-      </div>
-      <div class="rcard__pay">
-        <span>${t('card_pay', { m: mon(st.mapM) })}</span>
-        <b>${tgs(regPay(RIDX[code], st.mapM))}</b>
-        <small>${t('card_pay_cnt', { c: cnts(regPay(RIDX[code], st.mapM, 0)) })}</small>
-      </div>
-      <div class="rcard__split">
-        <span class="rstat"><span>${t('m_returns')} · ${t('year_now')}</span></span>
-        <div class="rcard__split-bar">${b.ret ? `<i style="width:${bw}%;background:${COL.violet}"></i><i style="width:${100 - bw}%;background:${COL.sky}"></i>` : ''}</div>
-        <div class="rcard__keys"><span style="--c:${COL.violet}">${t('back')} ${b.back}</span><span style="--c:${COL.sky}">${t('front')} ${b.front}</span></div>
+  /* Досье: вся информация о выбранном регионе (или о стране целиком, если регион не выбран) */
+  const regAcc = (idx, k, m, met = 1) => accOk(k, m) ? idx.reduce((a, i) => a + ((PD.acc[k].reg[m][i] || [0, 0])[met] || 0), 0) : 0;
+  function dsData(code) {
+    const list = code ? [byCode[code]] : B, S = f => list.reduce((a, b) => a + f(b), 0);
+    return { app: S(b => b.app), appPrev: S(b => b.appPrev), ref: S(b => b.ref), refPrev: S(b => b.refPrev), ret: S(b => b.ret), retPrev: S(b => b.retPrev),
+      back: S(b => b.back), front: S(b => b.front), idx: code ? [RIDX[code]] : CODES.map((_, i) => i) };
+  }
+  function buildDossier() {
+    $('#dossier').innerHTML = `<div class="ds__head" id="dsHead"></div><div class="ds__stats" id="dsStats"></div>
+      <div class="ds__grid">
+        <div class="ds__p ds__p--wide"><div class="panel__head"><h4>${'<span data-i18n="ds_months"></span>'}</h4><span id="dsMonNote"></span></div><div class="chart chart--ds" id="dsChart" role="img"></div></div>
+        <div class="ds__p" id="dsAcc"></div>
+        <div class="ds__p" id="dsNz"></div>
+        <div class="ds__p" id="dsCmp"></div>
       </div>`;
+  }
+  function renderDossier(swap) {
+    const code = st.region, d = dsData(code), all = dsData(null), m = st.mapM, el = $('#dossier');
+    const rank = code ? [...B].sort((a, b) => b.app - a.app).findIndex(b => b.code === code) + 1 : 0;
+    const ytdOf = idx => { let v = 0; for (let q = 0; q <= m; q++) ACC_IDS.forEach(k => v += regAcc(idx, k, q)); return v; };
+    const ytd = ytdOf(d.idx), ytdAll = ytdOf(all.idx), sumM = ACC_IDS.reduce((a, k) => a + regAcc(d.idx, k, m), 0), ppl = ACC_IDS.reduce((a, k) => a + regAcc(d.idx, k, m, 0), 0);
+    const rate = d.ref / d.app * 100, rateAll = all.ref / all.app * 100, rate25 = d.refPrev / d.appPrev * 100;
+    $('#dsHead').innerHTML = `<div class="ds__title"><span class="ds__kicker">${t(code ? 'ds_region' : 'ds_country')}</span><h3>${esc(code ? regionName(code) : t('ds_all'))}</h3></div>` +
+      (code ? `<div class="ds__chips"><span class="ds__chip">${t('ds_rank', { r: rank, n: B.length })}</span><span class="ds__chip">${t('ds_share', { p: pct(d.app / all.app * 100) })}</span>
+        <button type="button" class="more more--sm ds__reset">${t('ds_reset')}</button></div>` : `<p class="ds__hint">${t('ds_hint')}</p>`);
+    const stat = (v, l, x, c) => `<div class="dstat"${c ? ` style="--c:${c}"` : ''}><b>${v}</b><span>${l}</span>${x ? `<div class="dstat__x">${x}</div>` : ''}</div>`;
+    $('#dsStats').innerHTML = [
+      stat(n(d.app), t('m_appointments'), delta(d.app, d.appPrev) + ' ' + t('vs25s'), COL.accent),
+      stat(n(d.ref), t('m_refusals'), delta(d.ref, d.refPrev, false) + ' ' + t('vs25s'), COL.gold),
+      stat(pct(rate), t('m_refusal_rate'), code ? `<small>${t('ds_avg', { p: pct(rateAll) })}</small>` : `<small>${t('ds_was', { p: pct(rate25) })}</small>`, COL.coral),
+      stat(n(d.ret), t('m_returns'), d.retPrev ? delta(d.ret, d.retPrev, false) + ' ' + t('vs25s') : '', COL.violet),
+      stat(tgs(ytd), t('ds_ytd', { m: mon(m) }), code ? `<small>${t('ds_of', { p: pct(ytd / ytdAll * 100) })}</small>` : '', COL.sky),
+      stat(cnts(ppl), t('ds_ppl', { m: mon(m) }), ppl ? `<small>${t('ds_avgpay', { v: tgs(sumM / ppl) })}</small>` : '', '#5fd4c4')
+    ].join('');
+    $('#dsMonNote').textContent = t('ds_mon_note');
+    // счета за месяц
+    const acc = ACC_IDS.map(k => [k, regAcc(d.idx, k, m), regAcc(d.idx, k, m, 0)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), at = acc.reduce((a, x) => a + x[1], 0) || 1;
+    $('#dsAcc').innerHTML = `<div class="panel__head"><h4>${t('ds_acc', { m: mon(m) })}</h4><span>${tgs(sumM)}</span></div>
+      <ol class="bars">${acc.map(([k, v, c], i) => `<li class="bar-row bar-row--dot" style="--i:${i};--c:${ACC_COL[k]}"><span class="bar-row__name">${esc(lbl(window.ACC, k + '_s'))}</span><span class="bar-row__v"><small>${tgs(v)}</small>${pct(v / at * 100)}</span><span class="bar-row__track"><i style="--w:${Math.max(v / acc[0][1], .01)}"></i></span></li>`).join('')}</ol>`;
+    // назначения по этапам жизни
+    const nz = LIFE.map(([id, c, ids]) => [id, c, NZ.filter(x => ids.includes(x.id)).reduce((a, x) => a + d.idx.reduce((q, i) => q + Math.max(x.regs[i], 0), 0), 0)]).filter(x => x[2] > 0).sort((a, b) => b[2] - a[2]);
+    const nt = nz.reduce((a, x) => a + x[2], 0) || 1;
+    $('#dsNz').innerHTML = `<div class="panel__head"><h4>${t('ds_nz')}</h4><span>${n(nt)}</span></div>
+      <ol class="bars">${nz.map(([id, c, v], i) => `<li class="bar-row bar-row--dot" style="--i:${i};--c:${c}"><span class="bar-row__name">${t('lf_' + id)}</span><span class="bar-row__v"><small>${n(v)}</small>${pct(v / nt * 100)}</span><span class="bar-row__track"><i style="--w:${Math.max(v / nz[0][2], .01)}"></i></span></li>`).join('')}</ol>`;
+    // 2026 к 2025
+    const cm = [['m_appointments', d.appPrev, d.app, null], ['m_refusals', d.refPrev, d.ref, false], ['m_returns', d.retPrev, d.ret, false]];
+    $('#dsCmp').innerHTML = `<div class="panel__head"><h4>${t('ds_cmp')}</h4><span class="ykeys"><i></i>2025 <i class="is-now"></i>2026</span></div>
+      <ol class="cmp">${cm.map(([k, a, b, g], i) => cmpRow(i, t(k), a, b, Math.max(a, b) || 1, `<span class="cmp__v"><small>${n(a)}</small><b>${n(b)}</b>${a ? delta(b, a, g) : ''}</span>`)).join('')}</ol>
+      <div class="ds__split"><span>${t('ds_split')}</span><div class="rcard__split-bar">${d.ret ? `<i style="width:${d.back / d.ret * 100}%;background:${COL.violet}"></i><i style="width:${d.front / d.ret * 100}%;background:${COL.sky}"></i>` : ''}</div>
+        <div class="rcard__keys"><span style="--c:${COL.violet}">${t('back')} ${n(d.back)}</span><span style="--c:${COL.sky}">${t('front')} ${n(d.front)}</span></div></div>`;
+    const r = $('.ds__reset', el); if (r) r.onclick = () => selectRegion(null);
+    if (el.classList.contains('is-in')) { showBars(el); $$('.cmp', el).forEach(x => requestAnimationFrame(() => requestAnimationFrame(() => x.classList.add('is-in')))); }
+    if (charts.ds) charts.ds.setOption(dsOption(), { replaceMerge: ['series'] });
     if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
   }
-  function selectRegion(code, pin) {
-    if (pin) {
-      st.pinned = !(st.pinned && st.region === code);
-    } else if (st.pinned) return;
-    const changed = st.region !== code;
-    st.region = code;
-    if (pin) paintRegions();
-    if (changed) renderCard(code, true);
-    $$('#branchTable tbody tr').forEach(tr => tr.classList.toggle('is-active', tr.dataset.code === code && st.pinned));
+  function dsOption() {
+    const idx = dsData(st.region).idx, xs = Array.from({ length: PD.months }, (_, q) => mon(q, 'short'));
+    const vals = ACC_IDS.map(k => xs.map((_, q) => regAcc(idx, k, q))), mx = Math.max(...xs.map((_, q) => vals.reduce((a, v) => a + v[q], 0))), div = mx >= 1e9 ? 1e9 : 1e6;
+    return {
+      textStyle: baseText, animationDuration: 900, animationEasing: 'cubicOut', animationDurationUpdate: 600,
+      grid: { left: 4, right: 8, top: 14, bottom: 4, containLabel: true },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(214,255,236,.04)' } },
+        formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b> · ${tgs(vals.reduce((a, v) => a + v[ps[0].dataIndex], 0))}<br>` +
+          ps.filter(p => p.value).reverse().map(p => `${p.marker}${esc(p.seriesName)}: ${tgs(vals[p.seriesIndex][p.dataIndex])}`).join('<br>') },
+      xAxis: { type: 'category', data: xs, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
+      yAxis: { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint, formatter: v => fx(v, 0) }, name: div === 1e9 ? t('bln') : t('mlnT'), nameTextStyle: { color: COL.faint, align: 'left' } },
+      series: ACC_IDS.map((k, j) => ({ name: lbl(window.ACC, k + '_s'), type: 'bar', stack: 'r', barMaxWidth: 34, itemStyle: { color: ACC_COL[k] },
+        data: xs.map((_, q) => ({ value: +(vals[j][q] / div).toFixed(3), itemStyle: { opacity: q === st.mapM ? 1 : .55 } })) }))
+    };
+  }
+  function selectRegion(code, scroll) {
+    st.region = code && st.region !== code ? code : null; st.pinned = !!st.region;
+    paintRegions(); renderDossier(true);
+    $$('#branchTable tbody tr').forEach(tr => tr.classList.toggle('is-active', tr.dataset.code === st.region));
+    if (scroll && st.region) {   // досье ниже экрана — мягко подъехать к нему
+      const r = $('#dossier').getBoundingClientRect();
+      if (r.top > innerHeight - 140 || r.top < 0) smoothScrollTo(r.top + scrollY - $('#bar').offsetHeight - 16, 1000);
+    }
   }
 
   function renderTable() {
     const cols = [
-      ['branch', t('col_branch')], ['appointments', t('col_appointments')], ['refusals', t('col_refusals')],
+      ['branch', t('col_branch')], ['appointments', t('col_appointments')], ['growth', t('col_growth')], ['refusals', t('col_refusals')],
       ['refusal_rate', t('col_rate')], ['returns', t('col_returns')], ['dyn', t('col_dyn')]
     ];
     const key = {
-      branch: b => regionName(b.code), appointments: b => b.app, refusals: b => b.ref,
+      branch: b => regionName(b.code), appointments: b => b.app, growth: b => b.app / b.appPrev, refusals: b => b.ref,
       refusal_rate: b => b.rate, returns: b => b.ret, dyn: b => b.ret - b.retPrev
     };
     const s = st.sort, k = key[s.key];
@@ -419,16 +479,17 @@
     });
     const maxApp = Math.max(...B.map(b => b.app));
     const tot = B.reduce((a, b) => ({ app: a.app + b.app, ref: a.ref + b.ref, ret: a.ret + b.ret, retPrev: a.retPrev + b.retPrev }), { app: 0, ref: 0, ret: 0, retPrev: 0 });
+    const grw = (a, p) => { const v = (a / p - 1) * 100; return `<span style="color:${v > 0 ? '#4fd19a' : v < 0 ? COL.coral : COL.soft}">${sgn(v)}</span>`; };
     const dyn = v => `<span style="color:${v > 0 ? COL.coral : v < 0 ? '#4fd19a' : COL.soft}">${v > 0 ? '+' : ''}${v}</span>`;
     $('#branchTable').innerHTML = `
       <thead><tr>${cols.map(([c, txt]) => `<th scope="col"><button type="button" data-key="${c}"${s.key === c ? ` data-dir="${s.dir}"` : ''}>${esc(txt)}</button></th>`).join('')}</tr></thead>
       <tbody>${rows.map(b => `
-        <tr data-code="${b.code}" tabindex="0" class="${st.pinned && st.region === b.code ? 'is-active' : ''}">
+        <tr data-code="${b.code}" tabindex="0" class="${st.region === b.code ? 'is-active' : ''}">
           <td>${esc(regionName(b.code))}</td>
           <td><span class="mini"><i style="transform:scaleX(${b.app / maxApp})"></i></span>${n(b.app)}</td>
-          <td>${n(b.ref)}</td><td>${pct(b.rate)}</td><td>${n(b.ret)}</td><td>${dyn(b.ret - b.retPrev)}</td>
+          <td>${grw(b.app, b.appPrev)}</td><td>${n(b.ref)}</td><td>${pct(b.rate)}</td><td>${n(b.ret)}</td><td>${dyn(b.ret - b.retPrev)}</td>
         </tr>`).join('')}</tbody>
-      <tfoot><tr><td>${t('total')}</td><td>${n(tot.app)}</td><td>${n(tot.ref)}</td><td>${pct(tot.ref / tot.app * 100)}</td><td>${n(tot.ret)}</td><td>${dyn(tot.ret - tot.retPrev)}</td></tr></tfoot>`;
+      <tfoot><tr><td>${t('total')}</td><td>${n(tot.app)}</td><td>${grw(tot.app, B.reduce((a, b) => a + b.appPrev, 0))}</td><td>${n(tot.ref)}</td><td>${pct(tot.ref / tot.app * 100)}</td><td>${n(tot.ret)}</td><td>${dyn(tot.ret - tot.retPrev)}</td></tr></tfoot>`;
   }
   function bindTable() {
     const tbl = $('#branchTable');
@@ -440,11 +501,11 @@
         renderTable(); $(`thead button[data-key="${k}"]`, tbl).focus(); return;
       }
       const tr = e.target.closest('tbody tr');
-      if (tr) { selectRegion(tr.dataset.code, true); if (innerWidth < 1100) smoothScrollTo($('#mapChart').getBoundingClientRect().top + scrollY - $('#bar').offsetHeight - 20, 900); }
+      if (tr) { if (st.region === tr.dataset.code) selectRegion(null); else selectRegion(tr.dataset.code, false), smoothScrollTo($('#dossier').getBoundingClientRect().top + scrollY - $('#bar').offsetHeight - 16, 1000); }
     });
     tbl.addEventListener('keydown', e => {
       const tr = e.target.closest('tbody tr');
-      if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectRegion(tr.dataset.code, true); }
+      if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectRegion(tr.dataset.code, false); }
     });
   }
 
@@ -576,7 +637,8 @@
     renderPayKpis(true); renderAccList(); renderAccDetail(); renderRisks(true);
     if (charts.pay) charts.pay.setOption(payOption());
     if (charts.acc) charts.acc.setOption(accOption());
-    if (!tlOn) { st.mapM = m; if (st.metric === 'pay') updateMap(true); tlRender(); if (st.region) renderCard(st.region, false); }
+    renderMix(true);
+    if (!tlOn) { st.mapM = m; if (st.metric === 'pay') updateMap(true); tlRender(); renderDossier(false); }
   }
 
   function renderPayKpis(animate) {
@@ -867,13 +929,13 @@
   /* ---------- 1в. Социальные риски → выплаты ---------- */
   const RISKS = [
     ['old', COL.accent, { rb: ['Солидарные пенсии', 'Базовая пенсия', 'ГСП по возрасту'], all: ['enpf'] },
-      '<circle cx="10" cy="4.5" r="2"/><path d="M10 8v5l-3 7M10 13l3 7M10 9.5l4 2M16 11.5V21"/>'],
+      '<path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="M11.1 2.2a2 2 0 0 1 1.8 0l7.9 3.8c.5.3.3 1-.2 1H3.5c-.5 0-.7-.7-.2-1z"/>'],
     ['dis', COL.violet, { rb: ['ГСП по инвалидности', 'Лица с инвалидностью 1–2 гр. (спец.)', 'Лица с инвалидностью 3 гр. (спец.)', 'Уход за лицом с инвалидностью 1 гр.', 'Матери ребёнка с инвалидностью', 'Дети с инвалидностью до 7 лет'], gfss: ['Утрата трудоспособности'] },
       '<circle cx="11" cy="4" r="2"/><path d="M11 7.5V13h5l2 6"/><path d="M8 10.5a6 6 0 1 0 7.5 8"/>'],
     ['loss', COL.sky, { rb: ['ГСП по потере кормильца', 'Семьи погибших военнослужащих'], gfss: ['Потеря кормильца'] },
-      '<circle cx="8" cy="5" r="2"/><circle cx="16.5" cy="8" r="1.6"/><path d="M4.5 21v-6.5L8 10.5l3.5 4V21M14 21v-5l2.5-3 2.5 3v5"/>'],
+      '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/>'],
     ['mat', '#f29cc0', { rb: ['Многодетным матерям (4+ детей)', 'Многодетные матери с «Алтын алқа» и «Күміс алқа»', 'Уход за ребёнком до 1,5 лет', 'Единовременное при рождении'], gfss: ['Уход за ребёнком до 1,5 лет', 'Беременность и роды, усыновление'] },
-      '<circle cx="12" cy="7" r="3.5"/><path d="M5.5 21c.5-4 3.2-6.5 6.5-6.5s6 2.5 6.5 6.5"/><path d="M10.6 7h.01M13.4 7h.01"/>'],
+      '<path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9 12h6M12 9v6"/>'],
     ['job', COL.gold, { gfss: ['Потеря работы'] },
       '<rect x="3" y="7.5" width="18" height="12.5" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>'],
     ['inc', COL.coral, { all: ['asp', 'esobes'] },
@@ -901,18 +963,148 @@
     if (host.closest('.is-in') || host.classList.contains('is-in')) growBars(host);
   }
 
+  /* Структура выплат за месяц: риск → вид выплаты */
+  function mixData(m) {
+    return RISKS.map(([id, col, def]) => ({
+      name: t('r_' + id), itemStyle: { color: col },
+      children: Object.entries(def).flatMap(([k, list]) => k === 'all'
+        ? list.map(a => ({ name: lbl(window.ACC, a + '_f'), value: accSum(a, m) }))
+        : list.map(nm => ({ name: typeName(nm) + (k === 'gfss' ? ' · ' + lbl(window.ACC, 'gfss_s') : ''), value: typeSum(k, nm, m) })))
+        .filter(x => x.value > 0).sort((a, b) => b.value - a.value)
+        .map((x, j) => ({ name: x.name, value: +(x.value / 1e9).toFixed(4), itemStyle: { color: col, opacity: Math.max(.38, .85 - j * .09) } }))
+    })).filter(r => r.children.length);
+  }
+  function mixOption() {
+    const m = st.pm, data = mixData(m), tot = data.reduce((a, r) => a + r.children.reduce((q, x) => q + x.value, 0), 0), all = allSum(m) / 1e9;
+    return {
+      textStyle: baseText, animationDurationUpdate: 700, animationEasing: 'cubicOut',
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => {
+        if (!p.treePathInfo || p.treePathInfo.length < 2) return '';
+        const up = p.treePathInfo.length > 2 ? p.treePathInfo[1] : null;
+        return `<b>${esc(p.name)}</b><br>${tgs(p.value * 1e9)} · ${pct(p.value / all * 100)} ${t('mix_of_all')}` + (up ? `<br><span style="color:${COL.soft}">${pct(p.value / up.value * 100)} ${t('mix_of_risk', { r: esc(up.name) })}</span>` : '');
+      } },
+      graphic: [{ type: 'text', left: 'center', top: 'middle', silent: true, style: { text: `${fx(tg(tot * 1e9).v, tg(tot * 1e9).dec)}\n${tg(tot * 1e9).u}`, fill: COL.ink, align: 'center', font: '600 15px "Golos Text", system-ui', lineHeight: 19 } }],
+      series: [{
+        type: 'sunburst', data, radius: ['21%', '96%'], sort: null, nodeClick: 'rootToNode', emphasis: { focus: 'ancestor' },
+        itemStyle: { borderColor: '#11241c', borderWidth: 2, borderRadius: 3 },
+        levels: [{}, { r0: '21%', r: '55%', label: { rotate: 0, color: '#08130f', fontSize: 11, fontWeight: 600, minAngle: 22, overflow: 'truncate', width: 80 } },
+          { r0: '56%', r: '96%', label: { show: false } }]
+      }]
+    };
+  }
+  function renderMix(animate) {
+    const m = st.pm, tot = allSum(m) || 1, host = $('#topTypes');
+    $('#mixNote').textContent = $('#topNote').textContent = cap(mon(m)) + ' 2026';
+    const rows = ACC_IDS.flatMap(k => !accOk(k, m) ? [] : PD.acc[k].types.length
+      ? PD.acc[k].types.map(([nm, , c, v]) => ({ k, nm: typeName(nm), c: c[m] || 0, s: v[m] || 0 }))
+      : [{ k, nm: lbl(window.ACC, k + '_f'), c: accSum(k, m, 0), s: accSum(k, m) }]).filter(r => r.s > 0).sort((a, b) => b.s - a.s).slice(0, 8);
+    host.innerHTML = rows.map((r, i) => `<li style="--i:${i};--c:${ACC_COL[r.k]}"><span class="tops__r">${i + 1}</span>
+      <span class="tops__n">${esc(r.nm)}<small>${esc(lbl(window.ACC, r.k + '_s'))} · ${cnts(r.c)} ${t('ppl')} · ${t('avg_s')} ${r.c ? tgs(r.s / r.c) : '—'}</small></span>
+      <span class="tops__v"><b>${tgs(r.s)}</b><em>${pct(r.s / tot * 100)}</em></span><span class="tops__bar">${wbar('top_' + i, Math.max(r.s / rows[0].s, .01))}</span></li>`).join('');
+    if (host.closest('.is-in')) growBars(host);
+    if (charts.mix) charts.mix.setOption(mixOption(), { replaceMerge: ['series'] });
+  }
+
+  /* ---------- Финансы: доходы, расходы, чистый доход, комиссии МИО ---------- */
+  const FIN = window.FIN;
+  const SRC_COL = { msp: COL.accent, moh: COL.sky, mio: COL.gold, enpf: COL.violet };
+  const big = v => { const q = tg(v); return `${num(q.v, { dec: q.dec })}<small>${q.u}</small>`; };
+  const planRow = (i, name, pl, fa, c, up) => cmpRow(i, name, pl, fa, Math.max(pl, fa) || 1, `<span class="cmp__v"><small>${tgs(pl)}</small><b>${tgs(fa)}</b><span class="delta delta--${up && fa >= pl ? 'up' : 'flat'}">${pct(fa / pl * 100, 0)}</span></span>`).replace('<li style="', `<li style="--c:${c};`);
+  function renderFin() {
+    const F = FIN, S = (a, i) => a.reduce((q, x) => q + x[i], 0);
+    const gP = S(F.gross, 1), gF = S(F.gross, 2), cP = S(F.cost, 1), cF = S(F.cost, 2), nP = S(F.net, 1), nF = S(F.net, 2);
+    const ofPlan = (f, p) => `<span class="kpi__plan"><i style="--w:${Math.min(f / p, 1)}"></i></span>${t('of_plan', { p: pct(f / p * 100) })}`;
+    $('#finKpis').innerHTML = `
+      <div class="kpi kpi--accent" style="--i:0"><div class="kpi__v">${big(gF)}</div><div class="kpi__l">${t('fin_gross')}</div><div class="kpi__n">${ofPlan(gF, gP)}</div></div>
+      <div class="kpi" style="--i:1"><div class="kpi__v">${big(cF)}</div><div class="kpi__l">${t('fin_cost')}</div><div class="kpi__n">${ofPlan(cF, cP)}</div></div>
+      <div class="kpi" style="--i:2"><div class="kpi__v">${big(nF)}</div><div class="kpi__l">${t('fin_net')}</div><div class="kpi__n">${ofPlan(nF, nP)}</div></div>
+      <div class="kpi" style="--i:3"><div class="kpi__v">${num(nF / gF * 100, { dec: 1, suf: '%' })}</div><div class="kpi__l">${t('fin_margin')}</div><div class="kpi__n">${t('fin_margin_n', { p: pct(cF / gF * 100) })}</div></div>`;
+    armCounters($('#finKpis'));
+    const CC = { fee_rb: COL.coral, fee_enpf: COL.violet, fee_mio: COL.gold, kc_pay: COL.sky, kc_pay2: COL.sky, sobs: COL.sky, fasti: COL.sky, gate: COL.sky };
+    $('#costList').innerHTML = F.cost.map(([k, pl, fa], i) => planRow(i, t('cost_' + k), pl, fa, CC[k])).join('') +
+      `<li class="cmp__tot"><span class="cmp__n">${t('total')}</span><span class="cmp__v"><small>${tgs(cP)}</small><b>${tgs(cF)}</b><span class="delta delta--flat">${pct(cF / cP * 100, 0)}</span></span></li>`;
+    $('#netList').innerHTML = F.net.map(([k, pl, fa], i) => planRow(i, t('inc_' + k), pl, fa, SRC_COL[k], true)).join('') +
+      `<li class="cmp__tot"><span class="cmp__n">${t('total')}</span><span class="cmp__v"><small>${tgs(nP)}</small><b>${tgs(nF)}</b><span class="delta delta--${nF >= nP ? 'up' : 'flat'}">${pct(nF / nP * 100, 0)}</span></span></li>`;
+    // выплаты МИО
+    const M = F.mio, bc = M.banks.filter(b => b[1] > 0), cnt = S(bc, 1), sum = S(M.kinds, 2), fee = S(bc, 3), con = S(bc, 4);
+    $('#mioTot').innerHTML = big(sum);
+    $('#mioLead').innerHTML = t('mio_lead', { c: `<b>${cnts(cnt)}</b>`, f: `<b>${tgs(fee)}</b>`, p: pct(fee / sum * 100, 2) });
+    const KC = { asp: COL.coral, sp: COL.gold, uip: '#5fd4c4' };
+    $('#mioKinds').innerHTML = `<div class="mio__strip">${M.kinds.map(([k, , v]) => `<i style="flex-grow:${v};--c:${KC[k]}"></i>`).join('')}</div>
+      <dl>${M.kinds.map(([k, c, v]) => `<div style="--c:${KC[k]}"><dt>${t('mk_' + k)}</dt><dd><b>${pct(v / sum * 100)}</b> · ${tgs(v)}<small>${cnts(c)} ${t('mio_pay')}</small></dd></div>`).join('')}</dl>`;
+    const wt = S(M.ways, 1);
+    $('#mioWays').innerHTML = `<h5>${t('mio_ways')}</h5><ul>${M.ways.map(([k, c]) => `<li><b>${pct(c / wt * 100, 0)}</b><span>${t('mw_' + k)}</span></li>`).join('')}</ul>`;
+    $('#mioTable').innerHTML = `<thead><tr><th scope="col">${t('col_bank')}</th><th scope="col">${t('mio_c_cnt')}</th><th scope="col">${t('mio_c_share')}</th><th scope="col">${t('mio_c_fee')}</th><th scope="col">${t('mio_c_con')}</th><th scope="col">${t('mio_c_use')}</th></tr></thead>
+      <tbody>${bc.map(([nm, c, , f, k]) => `<tr><td><span class="dot" style="--c:${bankCol(nm)}"></span>${esc(bankName(nm))}</td><td>${n(c)}</td><td>${pct(c / cnt * 100)}</td>
+        <td>${f ? tgs(f) : '—'}</td><td>${k ? tgs(k) : '—'}</td><td>${k ? `<span class="use" style="--w:${Math.min(f / k, 1)}"><i></i>${pct(f / k * 100, 0)}</span>` : '—'}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>${t('total')}</td><td>${n(cnt)}</td><td>100%</td><td>${tgs(fee)}</td><td>${tgs(con)}</td><td></td></tr></tfoot>`;
+    armCounters($('.mio'));
+    if (charts.wf) charts.wf.setOption(wfOption());
+    if (charts.incm) charts.incm.setOption(incmOption());
+  }
+  function wfOption() {
+    const F = FIN, c = Object.fromEntries(F.cost.map(x => [x[0], x[2]])), gF = F.gross.reduce((a, x) => a + x[2], 0);
+    const pay = ['kc_pay', 'kc_pay2', 'sobs', 'fasti', 'gate'].reduce((a, k) => a + c[k], 0), net = F.net.reduce((a, x) => a + x[2], 0);
+    const steps = [['wf_gross', gF, 0, COL.accent], ['wf_rb', c.fee_rb, gF - c.fee_rb, COL.coral], ['wf_enpf', c.fee_enpf, gF - c.fee_rb - c.fee_enpf, COL.violet], ['wf_pay', pay, net, COL.sky], ['wf_net', net, 0, COL.accent2]];
+    const B = v => +(v / 1e9).toFixed(3);
+    return {
+      textStyle: baseText, animationDuration: 1100, animationEasing: 'cubicOut',
+      grid: { left: 4, right: 8, top: 30, bottom: 4, containLabel: true },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(214,255,236,.04)' } },
+        formatter: ps => { const q = steps[ps[0].dataIndex]; return `<b>${t(q[0])}</b><br>${q[0] === 'wf_gross' || q[0] === 'wf_net' ? '' : '− '}${tgs(q[1])} · ${pct(q[1] / gF * 100)} ${t('wf_of')}`; } },
+      xAxis: { type: 'category', data: steps.map(q => t(q[0] + '_s')), axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.soft, interval: 0, fontSize: 10.5, lineHeight: 13 } },
+      yAxis: { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint, formatter: v => fx(v, 0) } },
+      series: [
+        { type: 'bar', stack: 'w', silent: true, itemStyle: { color: 'transparent' }, data: steps.map(q => B(q[2])) },
+        { type: 'bar', stack: 'w', barMaxWidth: 64, data: steps.map(q => ({ value: B(q[1]), itemStyle: { color: q[3], borderRadius: 6 } })),
+          label: { show: true, position: 'top', color: COL.ink, fontSize: 12, fontWeight: 600, formatter: p => { const v = steps[p.dataIndex][1] / 1e9; return (p.dataIndex % 4 ? '−' : '') + fx(v, v < 1 ? 2 : 1); } } }
+      ]
+    };
+  }
+  function incmOption() {
+    const F = FIN, xs = Array.from({ length: F.months }, (_, q) => mon(q, 'short'));
+    const src = { msp: F.inc.msp, moh: F.inc.moh, mio: F.inc.asp.map((v, q) => v + F.inc.sp[q] + F.inc.uip[q]), enpf: F.inc.enpf };
+    const tot = xs.map((_, q) => Object.values(src).reduce((a, v) => a + v[q], 0));
+    return {
+      textStyle: baseText, animationDuration: 1200, animationEasing: 'cubicOut',
+      grid: { left: 4, right: 8, top: 34, bottom: 4, containLabel: true },
+      legend: { top: 0, left: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: COL.soft, fontSize: 12 } },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(214,255,236,.04)' } },
+        formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b> · ${tgs(tot[ps[0].dataIndex])}<br>` + ps.slice().reverse().map(p => `${p.marker}${esc(p.seriesName)}: ${tgs(src[Object.keys(src)[p.seriesIndex]][p.dataIndex])} · ${pct(src[Object.keys(src)[p.seriesIndex]][p.dataIndex] / tot[p.dataIndex] * 100)}`).join('<br>') },
+      xAxis: { type: 'category', data: xs, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
+      yAxis: { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint, formatter: v => fx(v, 1) } },
+      series: Object.entries(src).map(([k, v]) => ({ name: t('inc_' + k), type: 'bar', stack: 'i', barMaxWidth: 34, itemStyle: { color: SRC_COL[k] }, data: v.map(x => +(x / 1e9).toFixed(3)) }))
+    };
+  }
+
+  /* ---------- Структура филиала ---------- */
+  function renderStaff() {
+    const S = FIN.staff, GC = [COL.accent, COL.sky, COL.gold, COL.violet], GK = ['org_g0', 'org_g1', 'org_g2', 'org_g2'], max = Math.max(...S.deps.map(d => d[1]));
+    const groups = [0, 1, 2, 3].map(g => { const ds = S.deps.filter(d => d[2] === g); return { g, ds, sum: ds.reduce((a, d) => a + d[1], 0) }; });
+    $('#org').innerHTML = `<div class="org__top">
+        <div class="org__total"><b>${num(S.total)}</b><span>${t('org_units')}</span></div>
+        <div class="org__dir"><span>${t('org_dir')}</span><small>${t('org_lead', { n: S.lead })}</small></div>
+        <div class="org__mix"><div class="org__strip">${groups.map(x => `<i style="flex-grow:${x.sum};--c:${GC[x.g]}" title="${pct(x.sum / S.total * 100)}"></i>`).join('')}</div>
+          <p>${t('org_mix', { p: pct(S.lead / S.total * 100) })}</p></div>
+      </div>
+      <div class="org__cols">${groups.map((x, i) => `<div class="org__col" style="--c:${GC[x.g]};--i:${i}">
+        <div class="org__lead"><span>${t(GK[x.g])}</span><b>${x.sum}<small> ${t('org_u')}</small></b><em>${pct(x.sum / S.total * 100)} ${t('org_of')}</em></div>
+        <ul>${x.ds.sort((a, b) => b[1] - a[1]).map(([k, v], j) => `<li style="--j:${j}"><span>${t('dp_' + k)}</span><b>${v}</b><i style="--w:${v / max}"></i></li>`).join('')}</ul></div>`).join('')}</div>`;
+    armCounters($('#org'));
+  }
+
   /* ---------- Назначения по видам: январь–ноябрь ---------- */
   const NZ = window.NAZ.types.map(([id, src, v, regs]) => ({ id, src, v, regs }));
   /* Этапы жизни: что назначают человеку от рождения до старости. «Особые случаи» — вне пути */
   const LIFE = [
-    ['mat', '#f29cc0', ['so_mat'], '<path d="M12 20s-7.5-4.7-7.5-10.1A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.6C19.5 15.3 12 20 12 20z"/>'],
-    ['birth', '#f78d80', ['birth'], '<path d="M9 12h.01M15 12h.01M10 16c.6.35 1.25.5 2 .5s1.4-.15 2-.5"/><path d="M19 6.3a9 9 0 0 1 1.8 3.9 2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"/>'],
-    ['care', '#f9a862', ['care1', 'care15', 'so_care'], '<path d="M10.2 5.5C10.2 3.8 11 2.8 12 2.8s1.8 1 1.8 2.7"/><rect x="8" y="5.5" width="8" height="3" rx="1.2"/><path d="M9 8.5v10a2.7 2.7 0 0 0 2.7 2.7h.6a2.7 2.7 0 0 0 2.7-2.7v-10M9 12.5h3M9 16h3"/>'],
-    ['fam', '#f3d05e', ['mnogo_mat', 'mnogo_fam'], '<circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="7" r="2.6"/><circle cx="12" cy="13.2" r="1.9"/><path d="M2.5 18v-2A4.2 4.2 0 0 1 8 12M21.5 18v-2A4.2 4.2 0 0 0 16 12M8.5 20.5v-.8a3.5 3.5 0 0 1 7 0v.8"/>'],
+    ['mat', '#f29cc0', ['so_mat'], '<path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9 12h6M12 9v6"/>'],
+    ['birth', '#f78d80', ['birth'], '<path d="M14.5 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7.5z"/><path d="M14 2.5v5h5.5"/><circle cx="12" cy="13" r="2.6"/><path d="m10.4 15.2-.9 3.8 2.5-1.3 2.5 1.3-.9-3.8"/>'],
+    ['care', '#f9a862', ['care1', 'care15', 'so_care'], '<path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17"/><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.9l-4.2 3.9"/><path d="m2 16 6 6"/><circle cx="16" cy="9" r="2.9"/><circle cx="6" cy="5" r="3"/>'],
+    ['fam', '#f3d05e', ['mnogo_mat', 'mnogo_fam'], '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'],
     ['job', '#4cd49c', ['so_job'], '<rect x="3" y="7.5" width="18" height="12.5" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>'],
-    ['health', '#55c6dc', ['gsp_dis', 'disab_child', 'care_dis', 'so_dis'], '<path d="M9.5 4h5v5.5H20v5h-5.5V20h-5v-5.5H4v-5h5.5z"/>'],
-    ['old', '#7fa8f8', ['pens', 'base', 'gg'], '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.2 4.2l1.5 1.5M18.3 18.3l1.5 1.5M2.5 12h2M19.5 12h2M4.2 19.8l1.5-1.5M18.3 5.7l1.5-1.5"/>'],
-    ['loss', '#b39cf8', ['funeral', 'gsp_loss', 'so_loss'], '<path d="M9 21V12h6v9zM12 12V9.5M12 2.8c1.6 1.8 2.2 2.8 2.2 3.9a2.2 2.2 0 0 1-4.4 0c0-1.1.6-2.1 2.2-3.9z"/>'],
+    ['health', '#55c6dc', ['gsp_dis', 'disab_child', 'care_dis', 'so_dis'], '<path d="M22 12h-2.5a2 2 0 0 0-1.9 1.5l-2.4 8.3a.25.25 0 0 1-.5 0L9.2 2.2a.25.25 0 0 0-.5 0l-2.3 8.3A2 2 0 0 1 4.5 12H2"/>'],
+    ['old', '#7fa8f8', ['pens', 'base', 'gg'], '<path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="M11.1 2.2a2 2 0 0 1 1.8 0l7.9 3.8c.5.3.3 1-.2 1H3.5c-.5 0-.7-.7-.2-1z"/>'],
+    ['loss', '#b39cf8', ['funeral', 'gsp_loss', 'so_loss'], '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/>'],
     ['spec', '#8fe0bd', ['sgp', 'siyap', 'edk', 'regress'], '']
   ];
   const nzName = id => lbl(window.NZT, id);
@@ -1060,7 +1252,7 @@
   function tlStop() { tlOn = false; clearTimeout(tlTimer); tlRender(); }
   function tlStep() {
     tlRender(); updateMap(true);
-    if (st.region) renderCard(st.region, false);
+    renderDossier(false);
     if (tlOn && st.mapM < LASTM) tlTimer = setTimeout(() => { st.mapM++; tlStep(); }, 1000);
     else tlStop();
   }
@@ -1086,6 +1278,10 @@
   const chartInits = {
     growthChart: () => { charts.growth = makeChart('growthChart', growthOption); },
     payChart: () => { charts.pay = makeChart('payChart', payOption, c => c.on('click', p => pickMonth(p.dataIndex))); },
+    mixChart: () => { charts.mix = makeChart('mixChart', mixOption); },
+    dsChart: () => { charts.ds = makeChart('dsChart', dsOption, c => c.on('click', p => { st.payFocus = true; setMonth(p.dataIndex, true); })); },
+    wfChart: () => { charts.wf = makeChart('wfChart', wfOption); },
+    incmChart: () => { charts.incm = makeChart('incmChart', incmOption); },
     accChart: () => { charts.acc = makeChart('accChart', accOption, c => c.on('click', p => pickMonth(p.dataIndex))); },
     donutChart: () => {
       charts.donut = makeChart('donutChart', donutOption, c => {
@@ -1095,8 +1291,8 @@
     mapChart: () => {
       echarts.registerMap('kz', window.KZ_GEO);
       charts.map = makeChart('mapChart', mapOption, c => {
-        c.on('mouseover', p => { if (byCode[p.name]) selectRegion(p.name, false); });
         c.on('click', p => { if (byCode[p.name]) selectRegion(p.name, true); });
+        let wide = lblOn(); new ResizeObserver(() => { if (wide !== lblOn()) { wide = lblOn(); c.setOption(mapOption()); } }).observe($('#mapChart'));
       });
       tweenMap();
     }
@@ -1112,6 +1308,7 @@
         el.classList.add('is-in');
         $$('.frows, .bars, .cmp', el).forEach(x => x.classList.add('is-in'));
         if (el.matches('.risks, .acclist')) growBars(el);
+        $$('.tops', el).forEach(growBars);
         $$('[data-count]', el).forEach(c => { if (pending.has(c)) { pending.delete(c); setCount(c, true); } });
         if (el.matches('.bars')) el.classList.add('is-in');
       }
@@ -1126,7 +1323,7 @@
         Promise.all([loadLib(), document.fonts ? document.fonts.ready : null]).then(go);
       }
     }, { rootMargin: '0px 0px -10% 0px', threshold: 0.2 });
-    ['payChart', 'accChart', 'growthChart', 'donutChart', 'mapChart'].forEach(id => cio.observe(document.getElementById(id)));
+    ['payChart', 'mixChart', 'accChart', 'growthChart', 'donutChart', 'mapChart', 'dsChart', 'wfChart', 'incmChart'].forEach(id => cio.observe(document.getElementById(id)));
   }
 
   /* ---------- Плавная прокрутка (свои 0,9–2 с) ---------- */
@@ -1204,7 +1401,7 @@
     applyI18n();
     renderKpis(); renderMonths(); renderPayKpis(false); renderAccList(); renderAccDetail(false); renderHol(false); renderSaving(); renderFees(); renderIncome(); renderRisks(false); tlRender();
     renderFlowTabs(); renderFlows(false); renderGrowthText();
-    renderChannels(); renderMetricTabs(); renderTable(); renderCard(st.pinned ? st.region : null, false);
+    renderChannels(); renderMetricTabs(); renderTable(); renderDossier(false); renderMix(false); renderFin(); renderStaff();
     renderQuality(); renderOsms(); renderNz(false); renderEast(); renderSteps(); mapPeriod();
   }
   function bindLang() {
@@ -1217,6 +1414,7 @@
       if (charts.acc) charts.acc.setOption(accOption());
       if (charts.donut) charts.donut.setOption(donutOption());
       if (charts.map) updateMap();
+      ['mix', 'ds', 'wf', 'incm'].forEach(k => charts[k] && charts[k].setOption({ mix: mixOption, ds: dsOption, wf: wfOption, incm: incmOption }[k](), { replaceMerge: ['series'] }));
     });
   }
 
@@ -1231,6 +1429,7 @@
   /* ---------- Старт ---------- */
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   scrollTo(0, 0);
+  buildDossier();
   renderAll();
   bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz();
   observe();

@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=40">
+  <link rel="stylesheet" href="styles.css?v=41">
 </head>
 <body>
   <a class="skip" href="#overview" data-i18n="nav_overview">Обзор</a>
@@ -29,15 +29,16 @@
     </a>
     <nav class="nav" aria-label="Разделы">
       <a class="nav__home" href="#overview" data-nav data-i18n="nav_overview">Обзор</a>
-      <a href="#regions" data-nav data-i18n="nav_regions">Регионы</a>
-      <a href="#risks" data-nav data-i18n="nav_risks">Риски</a>
       <a href="#pay" data-nav data-i18n="nav_pay">Выплаты</a>
+      <a href="#regions" data-nav data-i18n="nav_regions">Регионы</a>
+      <a href="#finance" data-nav data-i18n="nav_fin">Финансы</a>
       <a href="#assign" data-nav data-i18n="nav_assign">Назначения</a>
       <a href="#channels" data-nav data-i18n="nav_channels">Каналы</a>
       <a href="#flows" data-nav data-i18n="nav_flows">Потоки</a>
       <a href="#east" data-nav data-i18n="nav_east">ВКО</a>
       <a href="#quality" data-nav data-i18n="nav_quality">Качество</a>
       <a href="#osms" data-nav data-i18n="nav_osms">ОСМС</a>
+      <a href="#staff" data-nav data-i18n="nav_staff">Штат</a>
     </nav>
     <div class="lang" role="group" aria-label="Язык">
       <button type="button" data-lang="kk" aria-pressed="false">ҚАЗ</button>
@@ -57,53 +58,31 @@
       </div>
     </section>
 
-    <!-- 4. Регионы -->
-    <section class="sec" id="regions">
-      <div class="wrap">
-        <header class="sec__head reveal">
-          <h2 data-i18n="reg_title">Филиалы на карте</h2>
-          <p data-i18n="reg_lead"></p>
-        </header>
-        <div class="seg reveal" role="tablist" id="metricTabs"></div>
-        <div class="regions reveal">
-          <div class="map">
-            <div class="tl" id="mapTl" hidden>
-              <b class="tl__m" id="tlMonth"></b>
-              <button type="button" class="tl__btn" id="tlBtn" aria-pressed="false"></button>
-            </div>
-            <div class="chart chart--map" id="mapChart" role="img"></div>
-            <p class="map__per" id="mapPer"></p>
-            <div class="legend" id="mapLegend" aria-hidden="true"></div>
-          </div>
-          <aside class="rcard" id="rcard" aria-live="polite"></aside>
-        </div>
-        <div class="table-wrap reveal">
-          <table class="table" id="branchTable"></table>
-        </div>
-      </div>
-    </section>
 
-    <!-- 1в. Социальные риски → выплаты -->
-    <section class="sec sec--alt" id="risks">
-      <div class="wrap">
-        <header class="sec__head reveal">
-          <h2 data-i18n-html="risk_title">Социальные риски <em>→ выплаты</em></h2>
-          <p data-i18n="risk_lead"></p>
-        </header>
-        <div class="months reveal" role="tablist" data-months></div>
-        <div class="risks" id="riskGrid"></div>
-      </div>
-    </section>
 
-    <!-- 1б. Выплаты филиала по счетам (данные портала ЦФ) -->
-    <section class="sec" id="pay">
+
+    <!-- Выплаты и социальные риски (данные портала ЦФ) -->
+    <section class="sec sec--alt" id="pay">
       <div class="wrap">
         <header class="sec__head reveal">
-          <h2 data-i18n-html="pay_title">Выплаты<br><em>филиала</em></h2>
+          <h2 data-i18n-html="pay_title">Выплаты<br><em>и социальные риски</em></h2>
           <p data-i18n="pay_lead"></p>
         </header>
         <div class="months reveal" role="tablist" data-months></div>
         <div class="kpis kpis--pay" id="payKpis"></div>
+        <div class="subhead reveal"><h3 data-i18n="risk_h">От каких жизненных ситуаций защищают выплаты</h3><p data-i18n="risk_lead"></p></div>
+        <div class="risks" id="riskGrid"></div>
+        <div class="mixgrid">
+          <div class="panel reveal">
+            <div class="panel__head"><h3 data-i18n="mix_title">Структура выплат</h3><span id="mixNote"></span></div>
+            <div class="chart chart--mix" id="mixChart" role="img"></div>
+            <p class="thint" data-i18n="mix_hint"></p>
+          </div>
+          <div class="panel reveal">
+            <div class="panel__head"><h3 data-i18n="top_title">Крупнейшие виды выплат</h3><span id="topNote"></span></div>
+            <ol class="tops" id="topTypes"></ol>
+          </div>
+        </div>
         <div class="paygrid">
           <div class="panel reveal">
             <div class="panel__head"><h3 data-i18n="pay_trend">Выплаты по месяцам</h3><span data-i18n="pay_trend_note"></span></div>
@@ -136,6 +115,61 @@
           <div class="hol__cols" id="holCols" role="tablist"></div>
           <div class="hol__card" id="holCard" aria-live="polite"></div>
         </div>
+      </div>
+    </section>
+
+    <!-- 4. Регионы -->
+    <section class="sec" id="regions">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n="reg_title">Филиалы на карте</h2>
+          <p data-i18n="reg_lead"></p>
+        </header>
+        <div class="seg reveal" role="tablist" id="metricTabs"></div>
+        <div class="map map--full reveal">
+          <div class="tl" id="mapTl" hidden>
+            <b class="tl__m" id="tlMonth"></b>
+            <button type="button" class="tl__btn" id="tlBtn" aria-pressed="false"></button>
+          </div>
+          <div class="chart chart--map" id="mapChart" role="img"></div>
+          <p class="map__per" id="mapPer"></p>
+          <div class="legend" id="mapLegend" aria-hidden="true"></div>
+          <p class="map__hint" data-i18n="map_hint"></p>
+        </div>
+        <div class="dossier reveal" id="dossier" aria-live="polite"></div>
+        <div class="table-wrap reveal">
+          <table class="table" id="branchTable"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Финансы: доходы, расходы, комиссии -->
+    <section class="sec sec--alt" id="finance">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n-html="fin_title">Доходы<br><em>и расходы</em></h2>
+          <p data-i18n="fin_lead"></p>
+        </header>
+        <div class="kpis kpis--fin" id="finKpis"></div>
+        <div class="fingrid">
+          <div class="panel reveal">
+            <div class="panel__head"><h3 data-i18n="wf_title">Из чего складывается чистый доход</h3><span data-i18n="wf_note"></span></div>
+            <div class="chart chart--wf" id="wfChart" role="img"></div>
+            <p class="thint" data-i18n="wf_mio"></p>
+          </div>
+          <div class="panel reveal">
+            <div class="panel__head"><h3 data-i18n="cost_title">Расходы: план и факт</h3><span class="ykeys ykeys--plan"><i></i><span data-i18n="plan"></span> <i class="is-now"></i><span data-i18n="fact"></span></span></div>
+            <ol class="cmp cmp--plan" id="costList"></ol>
+          </div>
+          <div class="panel reveal">
+            <div class="panel__head"><h3 data-i18n="incm_title">Доход по месяцам</h3><span data-i18n="incm_note"></span></div>
+            <div class="chart chart--incm" id="incmChart" role="img"></div>
+          </div>
+          <div class="panel reveal">
+            <div class="panel__head"><h3 data-i18n="net_title">Чистый доход по источникам</h3><span class="ykeys ykeys--plan"><i></i><span data-i18n="plan"></span> <i class="is-now"></i><span data-i18n="fact"></span></span></div>
+            <ol class="cmp cmp--plan" id="netList"></ol>
+          </div>
+        </div>
         <div class="income reveal">
           <div class="fees__txt">
             <h3 data-i18n="inc_title">Доходы за услуги по выплатам</h3>
@@ -149,17 +183,17 @@
             <ul class="inc__src" id="incSrc"></ul>
           </div>
         </div>
-        <div class="saving reveal">
-          <div class="saving__txt">
-            <h3 data-i18n="save_title">Выгода от объединения выплат</h3>
-            <b id="saveTot"></b>
-            <p data-i18n="save_lead"></p>
-            <p class="saving__how" data-i18n="save_how"></p>
+        <div class="mio reveal">
+          <div class="fees__txt">
+            <h3 data-i18n="mio_title">Выплаты МИО через банки</h3>
+            <b id="mioTot"></b>
+            <p id="mioLead"></p>
+            <div class="mio__kinds" id="mioKinds"></div>
+            <div class="mio__ways" id="mioWays"></div>
           </div>
-          <div class="saving__viz">
-            <div class="panel__head"><h4 data-i18n="mg_title"></h4><span data-i18n="mg_note"></span></div>
-            <div class="merge" id="merge"></div>
-            <div class="saving__rows" id="saveRows"></div>
+          <div class="mio__tbl">
+            <div class="panel__head"><h4 data-i18n="mio_banks"></h4><span data-i18n="mio_note"></span></div>
+            <div class="table-wrap"><table class="table table--mio" id="mioTable"></table></div>
           </div>
         </div>
         <div class="fees reveal">
@@ -180,11 +214,24 @@
             <div class="fhome" id="feeHome"></div>
           </div>
         </div>
+        <div class="saving reveal">
+          <div class="saving__txt">
+            <h3 data-i18n="save_title">Выгода от объединения выплат</h3>
+            <b id="saveTot"></b>
+            <p data-i18n="save_lead"></p>
+            <p class="saving__how" data-i18n="save_how"></p>
+          </div>
+          <div class="saving__viz">
+            <div class="panel__head"><h4 data-i18n="mg_title"></h4><span data-i18n="mg_note"></span></div>
+            <div class="merge" id="merge"></div>
+            <div class="saving__rows" id="saveRows"></div>
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- Назначения по видам: январь–ноябрь -->
-    <section class="sec sec--alt" id="assign">
+    <section class="sec" id="assign">
       <div class="wrap">
         <header class="sec__head reveal">
           <h2 data-i18n-html="nz_title">Новые<br><em>назначения</em></h2>
@@ -203,7 +250,7 @@
     </section>
 
     <!-- 3. Каналы -->
-    <section class="sec" id="channels">
+    <section class="sec sec--alt" id="channels">
       <div class="wrap">
         <header class="sec__head reveal">
           <h2 data-i18n="ch_title">Как люди получают услуги</h2>
@@ -226,7 +273,7 @@
     </section>
 
     <!-- 2. Финансовые потоки и рост видов выплат -->
-    <section class="sec sec--alt" id="flows">
+    <section class="sec" id="flows">
       <div class="wrap">
         <header class="sec__head reveal">
           <h2 data-i18n="flows_title">Финансовые потоки</h2>
@@ -246,7 +293,7 @@
     </section>
 
     <!-- Филиал ВКО крупным планом: 6 месяцев -->
-    <section class="sec" id="east">
+    <section class="sec sec--alt" id="east">
       <div class="wrap">
         <header class="sec__head reveal">
           <h2 data-i18n-html="ea_title">Восточный Казахстан <em>вблизи</em></h2>
@@ -274,7 +321,7 @@
     </section>
 
     <!-- 5. Качество -->
-    <section class="sec sec--alt" id="quality">
+    <section class="sec" id="quality">
       <div class="wrap">
         <header class="sec__head reveal">
           <h2 data-i18n="q_title">Качество работы</h2>
@@ -304,7 +351,7 @@
     </section>
 
     <!-- 6. ОСМС -->
-    <section class="sec" id="osms">
+    <section class="sec sec--alt" id="osms">
       <div class="wrap">
         <header class="sec__head reveal">
           <h2 data-i18n="osms_title">Получатели выплат и медстраховка</h2>
@@ -318,6 +365,16 @@
           <div class="osub__head"><h3 data-i18n="osms_sub">ОСМС: за кого платит государство</h3><p id="osmsPeriod"></p></div>
           <div class="ogroups" id="osmsList"></div>
         </div>
+      </div>
+    </section>
+    <!-- Структура филиала -->
+    <section class="sec" id="staff">
+      <div class="wrap">
+        <header class="sec__head reveal">
+          <h2 data-i18n-html="staff_title">Структура<br><em>филиала</em></h2>
+          <p data-i18n="staff_lead"></p>
+        </header>
+        <div class="org reveal" id="org"></div>
       </div>
     </section>
   </main>
@@ -336,7 +393,8 @@
   <script src="data.js?v=24" defer></script>
   <script src="data-pay.js?v=5" defer></script>
   <script src="data-extra.js?v=1" defer></script>
-  <script src="i18n.js?v=31" defer></script>
-  <script src="app.js?v=37" defer></script>
+  <script src="data-fin.js?v=1" defer></script>
+  <script src="i18n.js?v=32" defer></script>
+  <script src="app.js?v=38" defer></script>
 </body>
 </html>
