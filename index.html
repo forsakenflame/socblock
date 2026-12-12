@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=41">
+  <link rel="stylesheet" href="styles.css?v=42">
 </head>
 <body>
   <a class="skip" href="#overview" data-i18n="nav_overview">Обзор</a>
@@ -70,14 +70,16 @@
         </header>
         <div class="months reveal" role="tablist" data-months></div>
         <div class="kpis kpis--pay" id="payKpis"></div>
-        <div class="subhead reveal"><h3 data-i18n="risk_h">От каких жизненных ситуаций защищают выплаты</h3><p data-i18n="risk_lead"></p></div>
-        <div class="risks" id="riskGrid"></div>
-        <div class="mixgrid">
-          <div class="panel reveal">
-            <div class="panel__head"><h3 data-i18n="mix_title">Структура выплат</h3><span id="mixNote"></span></div>
-            <div class="chart chart--mix" id="mixChart" role="img"></div>
-            <p class="thint" data-i18n="mix_hint"></p>
+        <div class="subhead reveal"><h3 data-i18n="story_h">Из каждых 100 тенге выплат</h3><p data-i18n="story_lead"></p></div>
+        <div class="story reveal" id="story">
+          <div class="story__wf">
+            <div class="waffle" id="waffle"></div>
+            <div class="story__tot" id="storyTot"></div>
           </div>
+          <div class="story__list" id="riskGrid" role="tablist"></div>
+        </div>
+        <div class="mixgrid">
+          <div class="panel reveal rdet" id="riskDet" aria-live="polite"></div>
           <div class="panel reveal">
             <div class="panel__head"><h3 data-i18n="top_title">Крупнейшие виды выплат</h3><span id="topNote"></span></div>
             <ol class="tops" id="topTypes"></ol>
@@ -136,8 +138,9 @@
           <div class="legend" id="mapLegend" aria-hidden="true"></div>
           <p class="map__hint" data-i18n="map_hint"></p>
         </div>
+        <div class="rpick reveal" id="rpick" role="group"></div>
         <div class="dossier reveal" id="dossier" aria-live="polite"></div>
-        <div class="table-wrap reveal">
+        <div class="table-wrap reveal" id="tableWrap">
           <table class="table" id="branchTable"></table>
         </div>
       </div>
@@ -394,7 +397,7 @@
   <script src="data-pay.js?v=5" defer></script>
   <script src="data-extra.js?v=1" defer></script>
   <script src="data-fin.js?v=1" defer></script>
-  <script src="i18n.js?v=32" defer></script>
-  <script src="app.js?v=38" defer></script>
+  <script src="i18n.js?v=33" defer></script>
+  <script src="app.js?v=39" defer></script>
 </body>
 </html>

@@ -9,7 +9,7 @@
   /* ---------- Состояние ---------- */
   const st = {
     lang: localStorage.getItem('sb_lang') === 'kk' ? 'kk' : 'ru',
-    flow: 0, channel: 1, metric: 'appointments', nzSrc: 'all', nz: 'birth', nzT: '', nzAll: false, eaM: 'app', reason: 'front',
+    flow: 0, channel: 1, risk: 'old', metric: 'appointments', nzSrc: 'all', nz: 'birth', nzT: '', nzAll: false, eaM: 'app', reason: 'front',
     region: null, pinned: false, sort: { key: 'appointments', dir: 'desc' },
     showAll: false,
     pm: window.PAYD.months - 1, mapM: window.PAYD.months - 1, acc: 'rb', typesAll: false, payFocus: false, accView: 'types', typeOpen: null, regAll: false, feeAll: false, hol: '9 мая'
@@ -380,7 +380,7 @@
     clearTimeout(tweenMap.safe);   // страховка: если вкладка была в фоне, всё равно прийти к нужным цветам
     tweenMap.safe = setTimeout(() => { cancelAnimationFrame(mapAnim); Object.assign(shown, to); paintRegions(); }, dur + spread + 250);
   }
-  function updateMap(fast) { if (charts.map) { charts.map.setOption(mapOption()); tweenMap(fast); } }
+  function updateMap(fast) { renderPicker(); if (charts.map) { charts.map.setOption(mapOption()); tweenMap(fast); } }
 
   /* Досье: вся информация о выбранном регионе (или о стране целиком, если регион не выбран) */
   const regAcc = (idx, k, m, met = 1) => accOk(k, m) ? idx.reduce((a, i) => a + ((PD.acc[k].reg[m][i] || [0, 0])[met] || 0), 0) : 0;
@@ -406,6 +406,7 @@
     const rate = d.ref / d.app * 100, rateAll = all.ref / all.app * 100, rate25 = d.refPrev / d.appPrev * 100;
     $('#dsHead').innerHTML = `<div class="ds__title"><span class="ds__kicker">${t(code ? 'ds_region' : 'ds_country')}</span><h3>${esc(code ? regionName(code) : t('ds_all'))}</h3></div>` +
       (code ? `<div class="ds__chips"><span class="ds__chip">${t('ds_rank', { r: rank, n: B.length })}</span><span class="ds__chip">${t('ds_share', { p: pct(d.app / all.app * 100) })}</span>
+        <span class="ds__nav"><button type="button" class="ds__arr" data-d="-1" aria-label="${t('ds_prev')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><button type="button" class="ds__arr" data-d="1" aria-label="${t('ds_next')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></span>
         <button type="button" class="more more--sm ds__reset">${t('ds_reset')}</button></div>` : `<p class="ds__hint">${t('ds_hint')}</p>`);
     const stat = (v, l, x, c) => `<div class="dstat"${c ? ` style="--c:${c}"` : ''}><b>${v}</b><span>${l}</span>${x ? `<div class="dstat__x">${x}</div>` : ''}</div>`;
     $('#dsStats').innerHTML = [
@@ -452,9 +453,33 @@
         data: xs.map((_, q) => ({ value: +(vals[j][q] / div).toFixed(3), itemStyle: { opacity: q === st.mapM ? 1 : .55 } })) }))
     };
   }
-  function selectRegion(code, scroll) {
-    st.region = code && st.region !== code ? code : null; st.pinned = !!st.region;
+  /* Кнопки всех филиалов: по алфавиту, с цифрой выбранного показателя */
+  const pickOrder = () => [...B].sort((a, b) => regionName(a.code).replace(/^г\. /, '').localeCompare(regionName(b.code).replace(/^г\. /, ''), st.lang)).map(b => b.code);
+  function renderPicker() {
+    const host = $('#rpick'), m = METRICS[st.metric], mx = Math.max(...B.map(b => Math.abs(m.val(b)))) || 1;
+    host.setAttribute('aria-label', t('rp_label'));
+    host.innerHTML = `<button type="button" class="rp rp--all" data-code="" aria-pressed="${!st.region}"><span class="rp__n">${t('ds_all')}</span><span class="rp__v">${t('rp_all_n', { n: B.length })}</span></button>` +
+      pickOrder().map(c => { const b = byCode[c], v = m.val(b); return `<button type="button" class="rp" data-code="${c}" aria-pressed="${st.region === c}"><span class="rp__n">${esc(regionName(c))}</span><span class="rp__v">${t('m_' + st.metric)}: <b>${m.fmt(v)}</b></span><i class="rp__bar" style="--w:${Math.max(Math.abs(v) / mx, .03)}${st.metric === 'growth' ? ';--bc:' + (v < 0 ? COL.coral : COL.accent) : ''}"></i></button>`; }).join('');
+    centerPick(false);
+  }
+  function centerPick(smooth) {
+    const host = $('#rpick'), b = $('.rp[aria-pressed="true"]', host);
+    if (b && host.scrollWidth > host.clientWidth + 2) host.scrollTo({ left: b.offsetLeft - host.clientWidth / 2 + b.offsetWidth / 2, behavior: smooth && !reduced ? 'smooth' : 'auto' });
+  }
+  function bindPicker() {
+    $('#rpick').addEventListener('click', e => { const b = e.target.closest('.rp'); if (b) selectRegion(b.dataset.code || null, false, true); });
+    $('#dossier').addEventListener('click', e => {
+      const a = e.target.closest('.ds__arr'); if (!a) return;
+      const o = pickOrder(), k = o.indexOf(st.region), nx = o[(k + +a.dataset.d + o.length) % o.length];
+      selectRegion(nx, false, true); const f = $(`.ds__arr[data-d="${a.dataset.d}"]`); if (f) f.focus({ preventScroll: true });
+    });
+  }
+  function selectRegion(code, scroll, keep) {
+    st.region = code && (keep || st.region !== code) ? code : null; st.pinned = !!st.region;
     paintRegions(); renderDossier(true);
+    $$('#rpick .rp').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.code || null) === st.region)));
+    centerPick(true);
+    $('#tableWrap').classList.toggle('is-gone', !!st.region);
     $$('#branchTable tbody tr').forEach(tr => tr.classList.toggle('is-active', tr.dataset.code === st.region));
     if (scroll && st.region) {   // досье ниже экрана — мягко подъехать к нему
       const r = $('#dossier').getBoundingClientRect();
@@ -947,54 +972,73 @@
   const riskSum = (def, m) => Object.entries(def).reduce((s, [k, list]) =>
     s + (k === 'all' ? list.reduce((a, x) => a + accSum(x, m), 0) : list.reduce((a, nm) => a + typeSum(k, nm, m), 0)), 0);
   const riskIncl = def => Object.entries(def).flatMap(([k, list]) => k === 'all' ? list.map(x => lbl(window.ACC, x + '_f')) : list.map(typeName));
+  /* Из каждых 100 тенге: 100 клеток, цвет — жизненная ситуация */
+  const OTHER_IC = '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>';
+  function riskRows(m) {
+    const rows = RISKS.map(([id, col, def, icon]) => ({ id, col, def, icon, v: riskSum(def, m) }));
+    const all = allSum(m) || 1, other = all - rows.reduce((a, r) => a + r.v, 0);
+    if (other / all > .002) rows.push({ id: 'other', col: '#6d8a7d', def: null, icon: OTHER_IC, v: other });
+    const tot = rows.reduce((a, r) => a + r.v, 0) || 1, raw = rows.map(r => r.v / tot * 100), fl = raw.map(Math.floor);
+    let left = 100 - fl.reduce((a, b) => a + b, 0);
+    raw.map((x, k) => [x - fl[k], k]).sort((a, b) => b[0] - a[0]).forEach(([, k]) => { if (left > 0) { fl[k]++; left--; } });
+    rows.forEach((r, k) => { r.cells = fl[k]; r.p = raw[k]; });
+    return { rows, tot: all };
+  }
+  const svgIc = ic => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>`;
   function renderRisks(animate) {
-    const m = st.pm, tot = allSum(m) || 1, sums = RISKS.map(r => riskSum(r[2], m)), max = Math.max(...sums) || 1;
-    const host = $('#riskGrid');
-    host.innerHTML = RISKS.map(([id, col, def, icon], i) => `
-      <article class="risk${i === 0 ? ' risk--big' : ''}" style="--c:${col};--i:${i}">
-        <span class="risk__ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
-        <h3>${t('r_' + id)}</h3>
-        <b class="risk__v">${cval('r_' + id, sums[i])}</b>
-        <span class="risk__p"><b>${pct(sums[i] / tot * 100)}</b> ${t('risk_of')}</span>
-        <span class="risk__bar">${wbar('risk_' + id, Math.max(sums[i] / max, .008))}</span>
-        <p class="risk__incl"><span>${t('risk_incl')}:</span> ${riskIncl(def).map(esc).join(' · ')}</p>
-      </article>`).join('');
-    runCounters(host, animate);
-    if (host.closest('.is-in') || host.classList.contains('is-in')) growBars(host);
+    const m = st.pm, { rows, tot } = riskRows(m), wf = $('#waffle');
+    if (!rows.some(r => r.id === st.risk)) st.risk = rows[0].id;
+    if (wf.children.length !== 100) wf.innerHTML = Array.from({ length: 100 }, (_, k) => `<i style="--k:${(k % 10) + Math.floor(k / 10)}"></i>`).join('');
+    let k = 0; const cells = wf.children;
+    rows.forEach(r => { for (let q = 0; q < r.cells; q++, k++) { cells[k].style.setProperty('--c', r.col); cells[k].dataset.r = r.id; } });
+    const tm = tg(tot);
+    $('#storyTot').innerHTML = `<b>${cval('st_tot', tot)}</b><span>${t('story_tot', { m: mon(m) })}</span>`;
+    $('#riskGrid').innerHTML = rows.map((r, i) => `<button type="button" class="rbtn" role="tab" data-r="${r.id}" aria-selected="${r.id === st.risk}" style="--c:${r.col};--i:${i}">
+        <span class="rbtn__ic">${svgIc(r.icon)}</span>
+        <span class="rbtn__n">${t('r_' + r.id)}<small>${tgs(r.v)}</small></span>
+        <span class="rbtn__p"><b>${r.cells || '&lt;1'}</b><small>${t('story_per')}</small></span>
+      </button>`).join('');
+    runCounters($('#storyTot'), animate);
+    paintWaffle(); renderRiskDet(m, rows, tot, false);
+  }
+  function paintWaffle(hover) {
+    const sel = hover || st.risk;
+    $$('#waffle i').forEach(c => c.classList.toggle('is-on', c.dataset.r === sel));
+    $$('#riskGrid .rbtn').forEach(b => b.classList.toggle('is-hot', b.dataset.r === hover));
+  }
+  function riskKids(def, m) {
+    return Object.entries(def).flatMap(([k, list]) => k === 'all'
+      ? list.map(a => ({ nm: lbl(window.ACC, a + '_f'), s: accSum(a, m), c: accSum(a, m, 0) }))
+      : list.map(nm => { const ty = PD.acc[k].types.find(x => x[0] === nm); return { nm: typeName(nm) + (k === 'gfss' ? ' · ' + lbl(window.ACC, 'gfss_s') : ''), s: ty ? ty[3][m] || 0 : 0, c: ty ? ty[2][m] || 0 : 0 }; }))
+      .filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+  }
+  function renderRiskDet(m, rows, tot, swap) {
+    const r = rows.find(x => x.id === st.risk), el = $('#riskDet'), kids = r.def ? riskKids(r.def, m) : [], kt = kids.reduce((a, x) => a + x.s, 0) || 1;
+    el.style.setProperty('--c', r.col);
+    el.innerHTML = `<div class="rdet__h"><span class="rbtn__ic">${svgIc(r.icon)}</span><div><h3>${t('r_' + r.id)}</h3><p>${t('rd_share', { p: pct(r.v / tot * 100), m: mon(m) })}</p></div>
+        <b class="rdet__v">${cval('rd_v', r.v)}</b></div>
+      ${kids.length ? `<h4 class="rdet__t">${t('rd_types')}</h4><ol class="bars">${kids.map((x, i) => `<li class="bar-row" style="--i:${i};--c:${r.col}"><span class="bar-row__name">${esc(x.nm)}<small class="rdet__c">${x.c ? cnts(x.c) + ' ' + t('ppl') + ' · ' + t('avg_s') + ' ' + tgs(x.s / x.c) : ''}</small></span><span class="bar-row__v"><small>${tgs(x.s)}</small>${pct(x.s / kt * 100)}</span><span class="bar-row__track"><i style="--w:${Math.max(x.s / kids[0].s, .01)}"></i></span></li>`).join('')}</ol>`
+        : `<p class="thint">${t('rd_other')}</p>`}`;
+    runCounters(el, true);
+    if (el.classList.contains('is-in')) showBars(el);
+    if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
+  }
+  function bindRisks() {
+    const pick = id => { if (!id || id === st.risk) return; st.risk = id; const m = st.pm, R = riskRows(m);
+      $$('#riskGrid .rbtn').forEach(b => b.setAttribute('aria-selected', String(b.dataset.r === id))); paintWaffle(); renderRiskDet(m, R.rows, R.tot, true); };
+    $('#riskGrid').addEventListener('click', e => { const b = e.target.closest('.rbtn'); if (b) pick(b.dataset.r); });
+    $('#waffle').addEventListener('click', e => { const c = e.target.closest('i[data-r]'); if (c) pick(c.dataset.r); });
+    if (matchMedia('(hover: hover)').matches) {
+      $('#waffle').addEventListener('mouseover', e => { const c = e.target.closest('i[data-r]'); if (c) paintWaffle(c.dataset.r); });
+      $('#waffle').addEventListener('mouseleave', () => paintWaffle());
+      $('#riskGrid').addEventListener('mouseover', e => { const b = e.target.closest('.rbtn'); if (b) paintWaffle(b.dataset.r); });
+      $('#riskGrid').addEventListener('mouseleave', () => paintWaffle());
+    }
   }
 
-  /* Структура выплат за месяц: риск → вид выплаты */
-  function mixData(m) {
-    return RISKS.map(([id, col, def]) => ({
-      name: t('r_' + id), itemStyle: { color: col },
-      children: Object.entries(def).flatMap(([k, list]) => k === 'all'
-        ? list.map(a => ({ name: lbl(window.ACC, a + '_f'), value: accSum(a, m) }))
-        : list.map(nm => ({ name: typeName(nm) + (k === 'gfss' ? ' · ' + lbl(window.ACC, 'gfss_s') : ''), value: typeSum(k, nm, m) })))
-        .filter(x => x.value > 0).sort((a, b) => b.value - a.value)
-        .map((x, j) => ({ name: x.name, value: +(x.value / 1e9).toFixed(4), itemStyle: { color: col, opacity: Math.max(.38, .85 - j * .09) } }))
-    })).filter(r => r.children.length);
-  }
-  function mixOption() {
-    const m = st.pm, data = mixData(m), tot = data.reduce((a, r) => a + r.children.reduce((q, x) => q + x.value, 0), 0), all = allSum(m) / 1e9;
-    return {
-      textStyle: baseText, animationDurationUpdate: 700, animationEasing: 'cubicOut',
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => {
-        if (!p.treePathInfo || p.treePathInfo.length < 2) return '';
-        const up = p.treePathInfo.length > 2 ? p.treePathInfo[1] : null;
-        return `<b>${esc(p.name)}</b><br>${tgs(p.value * 1e9)} · ${pct(p.value / all * 100)} ${t('mix_of_all')}` + (up ? `<br><span style="color:${COL.soft}">${pct(p.value / up.value * 100)} ${t('mix_of_risk', { r: esc(up.name) })}</span>` : '');
-      } },
-      graphic: [{ type: 'text', left: 'center', top: 'middle', silent: true, style: { text: `${fx(tg(tot * 1e9).v, tg(tot * 1e9).dec)}\n${tg(tot * 1e9).u}`, fill: COL.ink, align: 'center', font: '600 15px "Golos Text", system-ui', lineHeight: 19 } }],
-      series: [{
-        type: 'sunburst', data, radius: ['21%', '96%'], sort: null, nodeClick: 'rootToNode', emphasis: { focus: 'ancestor' },
-        itemStyle: { borderColor: '#11241c', borderWidth: 2, borderRadius: 3 },
-        levels: [{}, { r0: '21%', r: '55%', label: { rotate: 0, color: '#08130f', fontSize: 11, fontWeight: 600, minAngle: 22, overflow: 'truncate', width: 80 } },
-          { r0: '56%', r: '96%', label: { show: false } }]
-      }]
-    };
-  }
   function renderMix(animate) {
     const m = st.pm, tot = allSum(m) || 1, host = $('#topTypes');
-    $('#mixNote').textContent = $('#topNote').textContent = cap(mon(m)) + ' 2026';
+    $('#topNote').textContent = cap(mon(m)) + ' 2026';
     const rows = ACC_IDS.flatMap(k => !accOk(k, m) ? [] : PD.acc[k].types.length
       ? PD.acc[k].types.map(([nm, , c, v]) => ({ k, nm: typeName(nm), c: c[m] || 0, s: v[m] || 0 }))
       : [{ k, nm: lbl(window.ACC, k + '_f'), c: accSum(k, m, 0), s: accSum(k, m) }]).filter(r => r.s > 0).sort((a, b) => b.s - a.s).slice(0, 8);
@@ -1002,7 +1046,6 @@
       <span class="tops__n">${esc(r.nm)}<small>${esc(lbl(window.ACC, r.k + '_s'))} · ${cnts(r.c)} ${t('ppl')} · ${t('avg_s')} ${r.c ? tgs(r.s / r.c) : '—'}</small></span>
       <span class="tops__v"><b>${tgs(r.s)}</b><em>${pct(r.s / tot * 100)}</em></span><span class="tops__bar">${wbar('top_' + i, Math.max(r.s / rows[0].s, .01))}</span></li>`).join('');
     if (host.closest('.is-in')) growBars(host);
-    if (charts.mix) charts.mix.setOption(mixOption(), { replaceMerge: ['series'] });
   }
 
   /* ---------- Финансы: доходы, расходы, чистый доход, комиссии МИО ---------- */
@@ -1278,7 +1321,6 @@
   const chartInits = {
     growthChart: () => { charts.growth = makeChart('growthChart', growthOption); },
     payChart: () => { charts.pay = makeChart('payChart', payOption, c => c.on('click', p => pickMonth(p.dataIndex))); },
-    mixChart: () => { charts.mix = makeChart('mixChart', mixOption); },
     dsChart: () => { charts.ds = makeChart('dsChart', dsOption, c => c.on('click', p => { st.payFocus = true; setMonth(p.dataIndex, true); })); },
     wfChart: () => { charts.wf = makeChart('wfChart', wfOption); },
     incmChart: () => { charts.incm = makeChart('incmChart', incmOption); },
@@ -1323,7 +1365,7 @@
         Promise.all([loadLib(), document.fonts ? document.fonts.ready : null]).then(go);
       }
     }, { rootMargin: '0px 0px -10% 0px', threshold: 0.2 });
-    ['payChart', 'mixChart', 'accChart', 'growthChart', 'donutChart', 'mapChart', 'dsChart', 'wfChart', 'incmChart'].forEach(id => cio.observe(document.getElementById(id)));
+    ['payChart', 'accChart', 'growthChart', 'donutChart', 'mapChart', 'dsChart', 'wfChart', 'incmChart'].forEach(id => cio.observe(document.getElementById(id)));
   }
 
   /* ---------- Плавная прокрутка (свои 0,9–2 с) ---------- */
@@ -1401,7 +1443,7 @@
     applyI18n();
     renderKpis(); renderMonths(); renderPayKpis(false); renderAccList(); renderAccDetail(false); renderHol(false); renderSaving(); renderFees(); renderIncome(); renderRisks(false); tlRender();
     renderFlowTabs(); renderFlows(false); renderGrowthText();
-    renderChannels(); renderMetricTabs(); renderTable(); renderDossier(false); renderMix(false); renderFin(); renderStaff();
+    renderChannels(); renderMetricTabs(); renderTable(); renderPicker(); renderDossier(false); renderMix(false); renderFin(); renderStaff();
     renderQuality(); renderOsms(); renderNz(false); renderEast(); renderSteps(); mapPeriod();
   }
   function bindLang() {
@@ -1414,7 +1456,7 @@
       if (charts.acc) charts.acc.setOption(accOption());
       if (charts.donut) charts.donut.setOption(donutOption());
       if (charts.map) updateMap();
-      ['mix', 'ds', 'wf', 'incm'].forEach(k => charts[k] && charts[k].setOption({ mix: mixOption, ds: dsOption, wf: wfOption, incm: incmOption }[k](), { replaceMerge: ['series'] }));
+      ['ds', 'wf', 'incm'].forEach(k => charts[k] && charts[k].setOption({ ds: dsOption, wf: wfOption, incm: incmOption }[k](), { replaceMerge: ['series'] }));
     });
   }
 
@@ -1431,7 +1473,7 @@
   scrollTo(0, 0);
   buildDossier();
   renderAll();
-  bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz();
+  bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz(); bindPicker(); bindRisks();
   observe();
   // библиотеку графиков грузим после показа страницы, чтобы первый экран открывался мгновенно
   addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => loadLib().then(loadTypes).catch(() => {})));
