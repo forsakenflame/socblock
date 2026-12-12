@@ -43,6 +43,17 @@
     ink: C('ink'), soft: C('ink-soft'), faint: C('ink-faint'), accent: C('accent'), accent2: C('accent-2'),
     gold: C('gold'), sky: C('sky'), coral: C('coral'), violet: C('violet'), line: 'rgba(214,255,236,.07)'
   };
+  const hexA = (h, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(h).trim()); if (!m) return h; const v = parseInt(m[1], 16); return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`; };
+  const vgrad = (c, a1, a2) => ({ type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: hexA(c, a1) }, { offset: 1, color: hexA(c, a2) }] });
+  const glow = (c, w = 2.5) => ({ width: w, color: c, shadowBlur: 14, shadowColor: hexA(c, .55), cap: 'round' });
+  const axisX = xs => ({ type: 'category', data: xs, boundaryGap: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: COL.faint, margin: 12 } });
+  const axisY = f => ({ type: 'value', splitLine: { lineStyle: { color: COL.line, type: [3, 5] } }, axisLabel: { color: COL.faint, formatter: f } });
+  const ptr = { type: 'line', lineStyle: { color: 'rgba(214,255,236,.25)', type: [3, 4] } };
+  /* клик по любому месту графика = выбор месяца */
+  const monthClick = (c, fn) => c.getZr().on('click', e => {
+    if (!c.containPixel('grid', [e.offsetX, e.offsetY])) return;
+    const v = c.convertFromPixel({ gridIndex: 0 }, [e.offsetX, e.offsetY]); if (v && v[0] != null) fn(Math.max(0, Math.min(PD.months - 1, Math.round(v[0]))));
+  });
   const CH_COL = { con: COL.coral, proactive: COL.accent, pep: COL.sky, mobile: COL.violet, composite: COL.gold };
 
   /* ---------- Счётчики ---------- */
@@ -153,23 +164,24 @@
   };
 
   function growthOption() {
-    const p = D.paymentTypes, last = p.length - 1;
+    const p = D.paymentTypes;
     return {
-      textStyle: baseText, animationDuration: 1800, animationEasing: 'cubicOut',
-      grid: { left: 8, right: 24, top: 40, bottom: 8, containLabel: true },
-      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: 'rgba(214,255,236,.2)' } },
-        formatter: ps => `<b>${ps[0].value[0]}</b> · ${ps[0].value[1]} ${t('growth_unit')}` },
-      xAxis: { type: 'value', min: 1997, max: 2027, interval: 5, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false },
-        splitLine: { show: false }, axisLabel: { color: COL.faint, formatter: v => (v % 5 === 0 ? v : '') } },
-      yAxis: { type: 'value', min: 0, max: 90, interval: 30, splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint } },
+      textStyle: baseText, animationDuration: 2600, animationEasing: 'cubicInOut',
+      grid: { left: 8, right: 70, top: 40, bottom: 8, containLabel: true },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: ptr, formatter: ps => `<b>${ps[0].value[0]}</b> · ${ps[0].value[1]} ${t('growth_unit')}` },
+      xAxis: { type: 'value', min: 1997, max: 2027, interval: 5, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: COL.faint, formatter: v => (v % 5 === 0 ? v : '') } },
+      yAxis: { ...axisY(), min: 0, max: 90, interval: 30 },
       series: [{
-        type: 'line', data: p.map(([y, v], i) => ({ value: [y, v], symbolSize: i === last ? 16 : 9,
-          itemStyle: i === last ? { color: COL.gold, borderColor: '#08130f', borderWidth: 3 } : undefined,
-          label: i === last ? { color: COL.gold, fontSize: 22, fontFamily: 'Unbounded', fontWeight: 500, offset: [0, -6] } : undefined })),
-        symbol: 'circle', symbolSize: 9, smooth: 0.25, lineStyle: { width: 3, color: COL.accent },
-        itemStyle: { color: COL.accent, borderColor: '#08130f', borderWidth: 2 },
-        label: { show: true, position: 'top', color: COL.soft, fontSize: 12, distance: 10 },
-        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(53,196,143,.35)' }, { offset: 1, color: 'rgba(53,196,143,0)' }] } }
+        type: 'line', data: p.map(([y, v], i) => i === p.length - 1 ? { value: [y, v], label: { show: false } } : [y, v]), symbol: 'circle', symbolSize: 8, smooth: 0.3,
+        lineStyle: { ...glow(COL.accent, 3.5), color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 0, colorStops: [{ offset: 0, color: COL.sky }, { offset: .6, color: COL.accent }, { offset: 1, color: COL.gold }] } },
+        itemStyle: { color: COL.accent2, borderColor: '#08130f', borderWidth: 2 },
+        label: { show: true, position: 'top', color: COL.soft, fontSize: 11, distance: 9 },
+        endLabel: { show: true, valueAnimation: true, color: COL.gold, fontFamily: 'Unbounded', fontSize: 20, fontWeight: 500, distance: 10, formatter: q => q.value[1] },
+        labelLayout: { hideOverlap: true },
+        areaStyle: { color: vgrad(COL.accent, .32, 0) }
+      }, {
+        type: 'effectScatter', data: [p[p.length - 1]], symbolSize: 14, rippleEffect: { scale: 3.2, brushType: 'stroke', period: 3 },
+        itemStyle: { color: COL.gold, shadowBlur: 12, shadowColor: hexA(COL.gold, .7) }, z: 5, animationDelay: 2400
       }]
     };
   }
@@ -240,16 +252,19 @@
     if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
   }
   function donutOption() {
-    const total = chTotal();
+    const total = chTotal(), ch = D.channels;
     return {
-      textStyle: baseText, animationDuration: 1400, animationEasing: 'cubicOut',
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => `<b>${esc(p.name)}</b><br>${n(p.value)} · ${pct(p.value / total * 100)}` },
+      textStyle: baseText, animationDuration: 1600, animationEasing: 'cubicOut', animationDurationUpdate: 500,
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => `<b>${esc(p.name)}</b><br>${n(ch[p.dataIndex].value)} · ${pct(p.value)}` },
+      polar: { radius: ['40%', '97%'] },
+      angleAxis: { max: Math.max(...ch.map(c => c.value)) / total * 100 / .86, startAngle: 90, show: false },   // самое большое кольцо — почти полный круг
+      radiusAxis: { type: 'category', data: ch.map(c => t('ch_' + c.id)), show: false, inverse: true },
       series: [{
-        type: 'pie', radius: ['60%', '84%'], center: ['50%', '50%'], padAngle: 2, startAngle: 90,
-        itemStyle: { borderRadius: 10, borderColor: 'transparent' },
-        label: { show: false }, labelLine: { show: false },
-        emphasis: { scale: true, scaleSize: 6, itemStyle: { opacity: 1 } },
-        data: D.channels.map((c, i) => ({ name: t('ch_' + c.id), value: c.value, itemStyle: { color: CH_COL[c.id], opacity: i === st.channel ? 1 : 0.45 } }))
+        type: 'bar', coordinateSystem: 'polar', roundCap: true, barWidth: '64%', showBackground: true,
+        backgroundStyle: { color: 'rgba(214,255,236,.045)' },
+        emphasis: { focus: 'none', itemStyle: { opacity: 1 } },
+        data: ch.map((c, i) => ({ name: t('ch_' + c.id), value: +(c.value / total * 100).toFixed(2),
+          itemStyle: { color: CH_COL[c.id], opacity: i === st.channel ? 1 : .38, shadowBlur: i === st.channel ? 16 : 0, shadowColor: hexA(CH_COL[c.id], .6) } }))
       }]
     };
   }
@@ -441,16 +456,19 @@
   function dsOption() {
     const idx = dsData(st.region).idx, xs = Array.from({ length: PD.months }, (_, q) => mon(q, 'short'));
     const vals = ACC_IDS.map(k => xs.map((_, q) => regAcc(idx, k, q))), mx = Math.max(...xs.map((_, q) => vals.reduce((a, v) => a + v[q], 0))), div = mx >= 1e9 ? 1e9 : 1e6;
+    const top = xs.map((_, q) => { let t2 = -1; vals.forEach((v, j) => { if (v[q] > 0) t2 = j; }); return t2; });
     return {
-      textStyle: baseText, animationDuration: 900, animationEasing: 'cubicOut', animationDurationUpdate: 600,
+      textStyle: baseText, animationDuration: 1000, animationEasing: 'cubicOut', animationDurationUpdate: 600, animationDelay: i => i * 40,
       grid: { left: 4, right: 8, top: 14, bottom: 4, containLabel: true },
       tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(214,255,236,.04)' } },
         formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b> · ${tgs(vals.reduce((a, v) => a + v[ps[0].dataIndex], 0))}<br>` +
           ps.filter(p => p.value).reverse().map(p => `${p.marker}${esc(p.seriesName)}: ${tgs(vals[p.seriesIndex][p.dataIndex])}`).join('<br>') },
-      xAxis: { type: 'category', data: xs, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint, formatter: v => fx(v, 0) }, name: div === 1e9 ? t('bln') : t('mlnT'), nameTextStyle: { color: COL.faint, align: 'left' } },
-      series: ACC_IDS.map((k, j) => ({ name: lbl(window.ACC, k + '_s'), type: 'bar', stack: 'r', barMaxWidth: 34, itemStyle: { color: ACC_COL[k] },
-        data: xs.map((_, q) => ({ value: +(vals[j][q] / div).toFixed(3), itemStyle: { opacity: q === st.mapM ? 1 : .55 } })) }))
+      xAxis: { type: 'category', data: xs, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
+      yAxis: { ...axisY(v => fx(v, 0)), name: div === 1e9 ? t('bln') : t('mlnT'), nameTextStyle: { color: COL.faint, align: 'left' } },
+      series: ACC_IDS.map((k, j) => ({ name: lbl(window.ACC, k + '_s'), type: 'bar', stack: 'r', barMaxWidth: 26, barCategoryGap: '38%',
+        data: xs.map((_, q) => { const on = q === st.mapM; return { value: +(vals[j][q] / div).toFixed(3),
+          itemStyle: { color: vgrad(ACC_COL[k], 1, on ? .75 : .55), opacity: on ? 1 : .5, borderRadius: top[q] === j ? [7, 7, 0, 0] : 0,
+            shadowBlur: on ? 18 : 0, shadowColor: hexA(ACC_COL[k], .55) } }; }) }))
     };
   }
   /* Кнопки всех филиалов: по алфавиту, с цифрой выбранного показателя */
@@ -864,42 +882,46 @@
   }
 
   function payOption() {
-    const xs = Array.from({ length: PD.months }, (_, m) => mon(m, 'short'));
+    const xs = Array.from({ length: PD.months }, (_, m) => mon(m, 'short')), last = ACC_IDS.length - 1;
     return {
-      textStyle: baseText, animationDuration: 1400, animationEasing: 'cubicOut', animationDurationUpdate: 500,
-      grid: { left: 4, right: 8, top: 16, bottom: 4, containLabel: true },
-      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(214,255,236,.04)' } },
+      textStyle: baseText, animationDuration: 2000, animationEasing: 'cubicInOut', animationDurationUpdate: 500,
+      grid: { left: 4, right: 14, top: 18, bottom: 4, containLabel: true },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: ptr,
         formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b> · ${tgs(allSum(ps[0].dataIndex))}<br>` +
-          ps.filter(p => p.value).reverse().map(p => `${p.marker}${esc(p.seriesName)}: ${tgs(accSum(ACC_IDS[p.seriesIndex], p.dataIndex))}`).join('<br>') },
-      xAxis: { type: 'category', data: xs, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint } },
-      series: ACC_IDS.map(k => ({
-        name: lbl(window.ACC, k + '_s'), type: 'bar', stack: 'all', barMaxWidth: 38,
-        itemStyle: { color: ACC_COL[k] },
-        data: xs.map((_, m) => ({ value: accOk(k, m) ? +(accSum(k, m) / 1e9).toFixed(2) : 0, itemStyle: { opacity: !st.payFocus || m === st.pm ? 1 : .16 } }))
-      }))
+          ps.filter(p => p.seriesType === 'line' && p.value).reverse().map(p => `${p.marker}${esc(p.seriesName)}: ${tgs(accSum(ACC_IDS[p.seriesIndex], p.dataIndex))}`).join('<br>') },
+      xAxis: axisX(xs), yAxis: axisY(),
+      series: ACC_IDS.map((k, j) => ({
+        name: lbl(window.ACC, k + '_s'), type: 'line', stack: 'all', smooth: .35, symbol: 'none', z: 2 + j,
+        lineStyle: j === 0 || j === last ? glow(ACC_COL[k], 2) : { width: 1.2, color: ACC_COL[k] },
+        itemStyle: { color: ACC_COL[k] }, areaStyle: { color: vgrad(ACC_COL[k], .55, .06) },
+        data: xs.map((_, m) => accOk(k, m) ? +(accSum(k, m) / 1e9).toFixed(2) : 0),
+        markLine: j === last ? { silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: COL.accent2, type: [4, 4], width: 1.2 }, data: st.payFocus ? [{ xAxis: st.pm }] : [] } : undefined
+      })).concat([{ type: 'effectScatter', z: 20, symbolSize: 11, rippleEffect: { scale: 3, brushType: 'stroke', period: 2.6 },
+        itemStyle: { color: COL.accent2, shadowBlur: 12, shadowColor: hexA(COL.accent2, .8) }, tooltip: { show: false },
+        data: [[st.pm, +(allSum(st.pm) / 1e9).toFixed(2)]], animationDelay: 1800 }])
     };
   }
   function accOption() {
-    const k = st.acc, xs = Array.from({ length: PD.months }, (_, m) => mon(m, 'short'));
+    const k = st.acc, xs = Array.from({ length: PD.months }, (_, m) => mon(m, 'short')), c = ACC_COL[k];
     const max = Math.max(...xs.map((_, m) => accSum(k, m))), div = max >= 1e9 ? 1e9 : 1e6;
+    const sum = xs.map((_, m) => accOk(k, m) ? +(accSum(k, m) / div).toFixed(2) : null);
     return {
-      textStyle: baseText, animationDuration: 1200, animationEasing: 'cubicOut', animationDurationUpdate: 600,
-      grid: { left: 4, right: 4, top: 30, bottom: 4, containLabel: true },
-      legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: COL.soft }, data: [t('legend_sum'), t('legend_cnt')] },
-      tooltip: { ...tooltipBase, trigger: 'axis', formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b><br>` +
+      textStyle: baseText, animationDuration: 1600, animationEasing: 'cubicInOut', animationDurationUpdate: 600,
+      grid: { left: 4, right: 14, top: 30, bottom: 4, containLabel: true },
+      legend: { top: 0, right: 0, itemWidth: 14, itemHeight: 4, textStyle: { color: COL.soft }, data: [t('legend_sum'), t('legend_cnt')] },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: ptr, formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b><br>` +
         (accOk(k, ps[0].dataIndex) ? `${t('legend_sum')}: ${tgs(accSum(k, ps[0].dataIndex))}<br>${t('legend_cnt')}: ${n(accSum(k, ps[0].dataIndex, 0))}` : t('pay_nodata')) },
-      xAxis: { type: 'category', data: xs, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
-      yAxis: [
-        { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint, formatter: v => fx(v, 0) } },
-        { type: 'value', scale: true, splitLine: { show: false }, axisLabel: { show: false } }
-      ],
+      xAxis: axisX(xs),
+      yAxis: [axisY(v => fx(v, 0)), { type: 'value', scale: true, splitLine: { show: false }, axisLabel: { show: false } }],
       series: [
-        { name: t('legend_sum'), type: 'bar', barMaxWidth: 30, itemStyle: { color: ACC_COL[k], borderRadius: [6, 6, 0, 0] },
-          data: xs.map((_, m) => accOk(k, m) ? { value: +(accSum(k, m) / div).toFixed(2), itemStyle: { opacity: !st.payFocus || m === st.pm ? 1 : .25 } } : null) },
-        { name: t('legend_cnt'), type: 'line', yAxisIndex: 1, smooth: .3, symbol: 'circle', symbolSize: 7, connectNulls: false,
-          lineStyle: { color: COL.ink, width: 2 }, itemStyle: { color: COL.ink, borderColor: '#08130f', borderWidth: 2 },
-          data: xs.map((_, m) => accOk(k, m) ? accSum(k, m, 0) : null) }
+        { name: t('legend_sum'), type: 'line', smooth: .35, symbol: 'circle', symbolSize: 6, showSymbol: false, connectNulls: false,
+          lineStyle: glow(c, 3), itemStyle: { color: c }, areaStyle: { color: vgrad(c, .45, 0) }, data: sum },
+        { name: t('legend_cnt'), type: 'line', yAxisIndex: 1, smooth: .35, symbol: 'none', connectNulls: false,
+          lineStyle: { color: hexA(COL.ink, .7), width: 1.5, type: [5, 5] }, itemStyle: { color: COL.ink },
+          data: xs.map((_, m) => accOk(k, m) ? accSum(k, m, 0) : null) },
+        { type: 'effectScatter', z: 20, symbolSize: 11, rippleEffect: { scale: 3, brushType: 'stroke', period: 2.6 }, tooltip: { show: false },
+          itemStyle: { color: c, borderColor: '#08130f', borderWidth: 2, shadowBlur: 12, shadowColor: hexA(c, .8) },
+          data: sum[st.pm] == null ? [] : [[st.pm, sum[st.pm]]], animationDelay: 1400 }
       ]
     };
   }
@@ -1088,35 +1110,43 @@
   function wfOption() {
     const F = FIN, c = Object.fromEntries(F.cost.map(x => [x[0], x[2]])), gF = F.gross.reduce((a, x) => a + x[2], 0);
     const pay = ['kc_pay', 'kc_pay2', 'sobs', 'fasti', 'gate'].reduce((a, k) => a + c[k], 0), net = F.net.reduce((a, x) => a + x[2], 0);
-    const steps = [['wf_gross', gF, 0, COL.accent], ['wf_rb', c.fee_rb, gF - c.fee_rb, COL.coral], ['wf_enpf', c.fee_enpf, gF - c.fee_rb - c.fee_enpf, COL.violet], ['wf_pay', pay, net, COL.sky], ['wf_net', net, 0, COL.accent2]];
-    const B = v => +(v / 1e9).toFixed(3);
+    const G = t('wf_gross_s'), outs = [['wf_rb', c.fee_rb, COL.coral], ['wf_enpf', c.fee_enpf, COL.violet], ['wf_pay', pay, COL.sky], ['wf_net', net, COL.accent2]];
+    const B = v => +(v / 1e9).toFixed(3), narrow = ($('#wfChart').clientWidth || 600) < 460;
+    const nm = k => t(k + '_s').replace(/\n/g, ' ');
+    const nodes = [...F.gross.map(([k]) => ({ name: t('inc_' + k), itemStyle: { color: SRC_COL[k] }, depth: 0, label: { width: narrow ? 140 : 250, overflow: 'truncate' } })),
+      { name: G, itemStyle: { color: COL.accent }, depth: 1, label: { position: 'top', distance: 6, formatter: q => `${q.name}  {v|${fx(q.value, 1)}}` } },
+      ...outs.map(([k, , col]) => ({ name: nm(k), itemStyle: { color: col }, depth: 2, label: { position: 'left' } }))];
+    const links = [...F.gross.map(([k, , f]) => ({ source: t('inc_' + k), target: G, value: B(f) })), ...outs.map(([k, v]) => ({ source: G, target: nm(k), value: B(v) }))];
     return {
-      textStyle: baseText, animationDuration: 1100, animationEasing: 'cubicOut',
-      grid: { left: 4, right: 8, top: 30, bottom: 4, containLabel: true },
-      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(214,255,236,.04)' } },
-        formatter: ps => { const q = steps[ps[0].dataIndex]; return `<b>${t(q[0])}</b><br>${q[0] === 'wf_gross' || q[0] === 'wf_net' ? '' : '− '}${tgs(q[1])} · ${pct(q[1] / gF * 100)} ${t('wf_of')}`; } },
-      xAxis: { type: 'category', data: steps.map(q => t(q[0] + '_s')), axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.soft, interval: 0, fontSize: 10.5, lineHeight: 13 } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint, formatter: v => fx(v, 0) } },
-      series: [
-        { type: 'bar', stack: 'w', silent: true, itemStyle: { color: 'transparent' }, data: steps.map(q => B(q[2])) },
-        { type: 'bar', stack: 'w', barMaxWidth: 64, data: steps.map(q => ({ value: B(q[1]), itemStyle: { color: q[3], borderRadius: 6 } })),
-          label: { show: true, position: 'top', color: COL.ink, fontSize: 12, fontWeight: 600, formatter: p => { const v = steps[p.dataIndex][1] / 1e9; return (p.dataIndex % 4 ? '−' : '') + fx(v, v < 1 ? 2 : 1); } } }
-      ]
+      textStyle: baseText, animationDuration: 1600, animationEasing: 'cubicOut',
+      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => p.dataType === 'edge'
+        ? `${esc(p.data.source)} → <b>${esc(p.data.target)}</b><br>${tgs(p.value * 1e9)} · ${pct(p.value * 1e9 / gF * 100)} ${t('wf_of')}`
+        : `<b>${esc(p.name)}</b><br>${tgs(p.value * 1e9)} · ${pct(p.value * 1e9 / gF * 100)} ${t('wf_of')}` },
+      series: [{
+        type: 'sankey', left: 4, right: 4, top: 30, bottom: 10, nodeWidth: narrow ? 12 : 16, nodeGap: narrow ? 14 : 22, nodeAlign: 'justify', draggable: false,
+        layoutIterations: 0, emphasis: { focus: 'adjacency' },
+        itemStyle: { borderWidth: 0, borderRadius: 4 },
+        lineStyle: { color: 'gradient', opacity: .55, curveness: .5 },
+        label: { color: COL.ink, fontSize: narrow ? 10.5 : 12, fontWeight: 500, lineHeight: narrow ? 13 : 15,
+          formatter: p => p.value < 1.5 ? `${p.name}  {v|${fx(p.value, 2)}}` : `${p.name}\n{v|${fx(p.value, 1)}}`, rich: { v: { color: COL.soft, fontSize: narrow ? 10.5 : 12, fontWeight: 600 } } },
+        data: nodes, links
+      }]
     };
   }
   function incmOption() {
     const F = FIN, xs = Array.from({ length: F.months }, (_, q) => mon(q, 'short'));
     const src = { msp: F.inc.msp, moh: F.inc.moh, mio: F.inc.asp.map((v, q) => v + F.inc.sp[q] + F.inc.uip[q]), enpf: F.inc.enpf };
-    const tot = xs.map((_, q) => Object.values(src).reduce((a, v) => a + v[q], 0));
+    const tot = xs.map((_, q) => Object.values(src).reduce((a, v) => a + v[q], 0)), keys = Object.keys(src);
     return {
-      textStyle: baseText, animationDuration: 1200, animationEasing: 'cubicOut',
-      grid: { left: 4, right: 8, top: 34, bottom: 4, containLabel: true },
-      legend: { top: 0, left: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: COL.soft, fontSize: 12 } },
-      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(214,255,236,.04)' } },
-        formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b> · ${tgs(tot[ps[0].dataIndex])}<br>` + ps.slice().reverse().map(p => `${p.marker}${esc(p.seriesName)}: ${tgs(src[Object.keys(src)[p.seriesIndex]][p.dataIndex])} · ${pct(src[Object.keys(src)[p.seriesIndex]][p.dataIndex] / tot[p.dataIndex] * 100)}`).join('<br>') },
-      xAxis: { type: 'category', data: xs, axisLine: { lineStyle: { color: COL.line } }, axisTick: { show: false }, axisLabel: { color: COL.faint } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: COL.line } }, axisLabel: { color: COL.faint, formatter: v => fx(v, 1) } },
-      series: Object.entries(src).map(([k, v]) => ({ name: t('inc_' + k), type: 'bar', stack: 'i', barMaxWidth: 34, itemStyle: { color: SRC_COL[k] }, data: v.map(x => +(x / 1e9).toFixed(3)) }))
+      textStyle: baseText, animationDuration: 1800, animationEasing: 'cubicInOut',
+      grid: { left: 4, right: 14, top: 34, bottom: 4, containLabel: true },
+      legend: { top: 0, left: 0, itemWidth: 14, itemHeight: 4, textStyle: { color: COL.soft, fontSize: 12 } },
+      tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: ptr,
+        formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b> · ${tgs(tot[ps[0].dataIndex])}<br>` + ps.slice().reverse().map(p => `${p.marker}${esc(p.seriesName)}: ${tgs(src[keys[p.seriesIndex]][p.dataIndex])} · ${pct(src[keys[p.seriesIndex]][p.dataIndex] / tot[p.dataIndex] * 100)}`).join('<br>') },
+      xAxis: axisX(xs), yAxis: axisY(v => fx(v, 1)),
+      series: Object.entries(src).map(([k, v], j) => ({ name: t('inc_' + k), type: 'line', stack: 'i', smooth: .4, symbol: 'none',
+        lineStyle: j === keys.length - 1 ? glow(SRC_COL[k], 2) : { width: 1.2, color: SRC_COL[k] }, itemStyle: { color: SRC_COL[k] },
+        areaStyle: { color: vgrad(SRC_COL[k], .6, .1) }, data: v.map(x => +(x / 1e9).toFixed(3)) }))
     };
   }
 
@@ -1320,11 +1350,11 @@
   }
   const chartInits = {
     growthChart: () => { charts.growth = makeChart('growthChart', growthOption); },
-    payChart: () => { charts.pay = makeChart('payChart', payOption, c => c.on('click', p => pickMonth(p.dataIndex))); },
+    payChart: () => { charts.pay = makeChart('payChart', payOption, c => monthClick(c, pickMonth)); },
     dsChart: () => { charts.ds = makeChart('dsChart', dsOption, c => c.on('click', p => { st.payFocus = true; setMonth(p.dataIndex, true); })); },
     wfChart: () => { charts.wf = makeChart('wfChart', wfOption); },
     incmChart: () => { charts.incm = makeChart('incmChart', incmOption); },
-    accChart: () => { charts.acc = makeChart('accChart', accOption, c => c.on('click', p => pickMonth(p.dataIndex))); },
+    accChart: () => { charts.acc = makeChart('accChart', accOption, c => monthClick(c, pickMonth)); },
     donutChart: () => {
       charts.donut = makeChart('donutChart', donutOption, c => {
         c.on('click', p => pickChannel(p.dataIndex));
