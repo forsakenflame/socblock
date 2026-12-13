@@ -278,9 +278,9 @@
   function mapBox() {
     if (!KZ_A) { const xs = [], ys = []; for (const f of window.KZ_GEO.features) f.geometry.coordinates.flat(2).forEach(q => { xs.push(q[0]); ys.push(q[1]); });
       KZ_A = (Math.max(...xs) - Math.min(...xs)) * .68 / (Math.max(...ys) - Math.min(...ys)); }
-    const el = $('#mapChart'), W = Math.max(el.clientWidth - 32, 100), H = Math.max(el.clientHeight - 72, 80);
+    const el = $('#mapChart'), tp = !isFull() || innerWidth <= 760 ? 24 : innerWidth <= 1100 ? 150 : 110, W = Math.max(el.clientWidth - 32, 100), H = Math.max(el.clientHeight - tp - 56, 80);
     const w = Math.min(W, H * KZ_A), h = w / KZ_A;
-    return { left: Math.round((el.clientWidth - w) / 2), top: Math.round(24 + (H - h) / 2), width: Math.round(w), height: Math.round(h) };
+    return { left: Math.round((el.clientWidth - w) / 2), top: Math.round(tp + (H - h) / 2), width: Math.round(w), height: Math.round(h) };
   }
   function mapOption() {
     const m = METRICS[st.metric];
@@ -486,7 +486,8 @@
     st.atlasY = scrollY; tlStop();
     const a = $('#atlas'); a.classList.remove('is-closing'); a.classList.add('is-full');
     document.documentElement.classList.add('atlas-on');
-    a.scrollTop = 0; $('#atlasSide').scrollTop = 0;
+    a.scrollTop = 0;
+    if (charts.map) requestAnimationFrame(() => charts.map.setOption(mapOption()));
     renderDossier(true);
     if (!charts.ds) loadLib().then(() => chartInits.dsChart());   // график досье — сразу, не дожидаясь прокрутки
     setTimeout(() => $('#atlasClose').focus({ preventScroll: true }), 60);
@@ -501,6 +502,7 @@
   function bindAtlas() {
     $('#atlasOpen').addEventListener('click', openAtlas);
     $('#atlasClose').addEventListener('click', closeAtlas);
+    $('#atlasDown').addEventListener('click', () => { const sc = $('#atlas'); sc.scrollTo({ top: $('#atlasSide').getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 12, behavior: reduced ? 'auto' : 'smooth' }); });
     addEventListener('keydown', e => { if (e.key === 'Escape') closeAtlas(); });
   }
   function selectRegion(code, scroll, keep) {
@@ -512,8 +514,8 @@
     $('#tableWrap').classList.toggle('is-gone', !!st.region);
     $$('#branchTable tbody tr').forEach(tr => tr.classList.toggle('is-active', tr.dataset.code === st.region));
     if (scroll && st.region && isFull()) {   // подъехать к досье внутри окна
-      const side = $('#atlasSide'), sc = getComputedStyle(side).overflowY === 'auto' ? side : $('#atlas');
-      const top = $('#dossier').getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - (sc === side ? 8 : $('.atlas__top').offsetHeight + 8);
+      const sc = $('#atlas'), bar = getComputedStyle($('.atlas__top')).position === 'sticky' ? $('.atlas__top').offsetHeight : 0;
+      const top = $('#dossier').getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - bar - 16;
       if (Math.abs(top - sc.scrollTop) > 40) sc.scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' });
     }
   }
@@ -1110,8 +1112,8 @@
     const wt = S(M.ways, 1);
     $('#mioWays').innerHTML = `<h5>${t('mio_ways')}</h5><ul>${M.ways.map(([k, c]) => `<li><b>${pct(c / wt * 100, 0)}</b><span>${t('mw_' + k)}</span></li>`).join('')}</ul>`;
     const big4 = bc.filter(b => b[1] / cnt >= .01), rest = bc.filter(b => b[1] / cnt < .01), mx = bc[0][1];
-    const bRow = ([nm, c, , f, k], q) => `<li class="bk__r" style="--i:${q};--w:${Math.max(c / mx, .004)}">
-        <span class="bk__n">${esc(bankName(nm))}</span><span class="bk__p">${pct(c / cnt * 100)}</span>
+    const bRow = ([nm, c, , f, k], q) => `<li class="bk__r" style="--i:${q};--w:${Math.max(c / mx, .004)};--c:${bankCol(nm)}">
+        <span class="bk__n"><span class="dot" style="--c:${bankCol(nm)}"></span>${esc(bankName(nm))}</span><span class="bk__p">${pct(c / cnt * 100)}</span>
         <span class="bk__bar"><i></i></span>
         <span class="bk__x">${cnts(c)} ${t('mio_pay')}${f ? ` · ${t('bk_fee')} <b>${tgs(f)}</b>` : ''}${k ? ` <em class="bk__k${f > k ? ' is-over' : ''}">${t('bk_con', { v: tgs(k), p: pct(f / k * 100, 0) })}</em>` : ''}</span></li>`;
     const rc = rest.reduce((a, b) => a + b[1], 0);

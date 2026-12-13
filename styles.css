@@ -1459,3 +1459,46 @@ html.atlas-on, html.atlas-on body { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .lf__bar i { transition-delay: 0ms !important; transition-duration: .3s !important; } }
 @container (max-width: 360px) { .lf__t b { font-size: 16px; } .lf__t span { font-size: 13px; } }
+
+/* ============ Полный экран карты v2: карта на весь экран, данные под ней ============ */
+.bk__n .dot { margin-right: 8px; }
+.bk__bar i { background: linear-gradient(90deg, color-mix(in srgb, var(--c, var(--accent)) 55%, transparent), var(--c, var(--accent))); }
+.atlas__down { display: none; }
+.atlas.is-full { overflow-y: auto; }
+.atlas.is-full .atlas__body { display: block; padding: 12px; }
+.atlas.is-full .map--full { position: relative; height: calc(100svh - 24px); min-height: 480px; padding: 0; }
+.atlas.is-full .map--full .chart--map { height: 100%; min-height: 0; }
+.atlas.is-full .atlas__side { overflow: visible; max-width: 1480px; margin: 0 auto; padding: clamp(20px, 3vw, 40px) clamp(8px, 2vw, 28px) 40px; }
+@media (min-width: 761px) {
+  .atlas.is-full .atlas__top { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 6; padding: 20px 20px 0 24px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; align-items: flex-start; pointer-events: none; }
+  .atlas.is-full .atlas__top > * { pointer-events: auto; }
+  .atlas.is-full .atlas__ttl b { font-size: clamp(20px, 1.8vw, 28px); }
+  .atlas.is-full .atlas__top .seg { background: rgba(8,19,15,.7); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .atlas.is-full .atlas__x { background: rgba(8,19,15,.7); box-shadow: inset 0 0 0 1px var(--line-2); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .atlas.is-full .map__per, .atlas.is-full .tl { top: auto; bottom: 52px; left: 24px; }
+  .atlas.is-full .atlas__down { position: absolute; left: 50%; bottom: 14px; z-index: 4; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 99px;
+    font: 600 14px/1 var(--font-t); color: var(--ink); background: rgba(8,19,15,.75); box-shadow: inset 0 0 0 1px var(--line-2); cursor: pointer; transform: translateX(-50%);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); transition: background-color .2s var(--ease); animation: downIn .6s var(--ease) .5s both; }
+  .atlas.is-full .atlas__down svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .atlas.is-full .atlas__down:active { transform: translateX(-50%) scale(.96); }
+  .atlas.is-full .map__hint { bottom: 18px; right: 24px; }
+  .atlas.is-full .legend { bottom: 22px; left: 24px; }
+  @keyframes downIn { from { opacity: 0; transform: translate(-50%, 8px); } }
+  @media (hover: hover) { .atlas.is-full .atlas__down:hover { background: rgba(30,60,48,.9); } }
+}
+@media (max-width: 1100px) and (min-width: 761px) { .atlas.is-full .map__hint { display: none; } }
+@media (max-width: 760px) {
+  .atlas.is-full .map--full { height: auto; min-height: 0; padding: 6px; }
+  .atlas.is-full .map--full .chart--map { height: 300px; }
+}
+@media (prefers-reduced-motion: reduce) { .atlas.is-full .atlas__down { animation: none; } }
+/* планшет и небольшой ноутбук: вкладки одной строкой под заголовком, кнопка «данные» справа */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .atlas.is-full .atlas__top { flex-wrap: wrap; row-gap: 14px; }
+  .atlas.is-full .atlas__top .seg { order: 3; width: 100%; max-width: max-content; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-radius: 99px; }
+  .atlas.is-full .atlas__top .seg::-webkit-scrollbar { display: none; }
+  .atlas.is-full .atlas__top .seg button { flex: none; white-space: nowrap; }
+  .atlas.is-full .atlas__down { left: auto; right: 24px; transform: none; animation-name: downInR; }
+  .atlas.is-full .atlas__down:active { transform: scale(.96); }
+  @keyframes downInR { from { opacity: 0; transform: translateY(8px); } }
+}
