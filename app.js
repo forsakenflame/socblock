@@ -1250,36 +1250,19 @@
     if (el.classList.contains('is-in')) showBars(el);
     if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
   }
-  /* Путь человека: площадь круга = число назначений. На широком экране путь идёт слева направо, на узком — сверху вниз */
+  /* Путь человека: этапы жизни по порядку, высота столбца = число назначений (на телефоне — список с полосами) */
   let nzW = 0;
   function renderLife(animate) {
     const host = $('#nzChart'), W = host.clientWidth; if (!W) return;
     nzW = W;
-    const L = nzStages().filter(x => x.id !== 'spec'), N = L.length, mx = Math.max(...L.map(x => x.v)), wide = W >= 760, MIN = 26;
-    let H, P;
-    if (wide) {
-      const slot = Math.min(132, Math.max(80, W / N * .74)), gap = Math.max(10, W * .018), sum = D => L.reduce((a, x) => a + Math.max(D * Math.sqrt(x.v / mx), slot), 0) + gap * (N - 1);
-      let D = 230; while (D > 90 && sum(D) > W) D -= 2;
-      const free = Math.min((W - sum(D)) / (N - 1 || 1), 60), wave = 26;
-      let x = (W - sum(D) - free * (N - 1)) / 2;
-      P = L.map((s, i) => { const d = Math.max(D * Math.sqrt(s.v / mx), MIN), w = Math.max(d, slot), o = { s, d, w, cx: x + w / 2, cy: D / 2 + 14 + wave + (i % 2 ? wave : -wave) }; x += w + gap + free; return o; });
-      H = Math.max(...P.map(p => p.cy + p.d / 2)) + 84;
-    } else {
-      const D = Math.min(150, W * .4), ax = D / 2 + 8; let y = 10;
-      P = L.map((s, i) => { const d = Math.max(D * Math.sqrt(s.v / mx), MIN), h = Math.max(d, 58), o = { s, d, h, cx: ax + (i % 2 ? 6 : -6), cy: y + h / 2 }; y += h + 16; return o; });
-      H = y; host.style.setProperty('--lx', D + 30 + 'px');
-    }
-    const f1 = v => v.toFixed(1);
-    const path = P.map((p, i) => { if (!i) return `M${f1(p.cx)} ${f1(p.cy)}`; const q = P[i - 1], mxx = (q.cx + p.cx) / 2, my = (q.cy + p.cy) / 2;
-      return wide ? `C${f1(mxx)} ${f1(q.cy)} ${f1(mxx)} ${f1(p.cy)} ${f1(p.cx)} ${f1(p.cy)}` : `C${f1(q.cx)} ${f1(my)} ${f1(p.cx)} ${f1(my)} ${f1(p.cx)} ${f1(p.cy)}`; }).join('');
-    const a = P[0], z = P[N - 1], pos = p => wide ? (p.cx - a.cx) / (z.cx - a.cx) : (p.cy - a.cy) / (z.cy - a.cy);
-    host.style.height = Math.ceil(H) + 'px';
-    host.classList.toggle('life--tall', !wide);
-    host.innerHTML = `<svg class="life__line" viewBox="0 0 ${W} ${Math.ceil(H)}" aria-hidden="true"><defs><linearGradient id="lifeG" gradientUnits="userSpaceOnUse" x1="${wide ? a.cx : 0}" y1="${wide ? 0 : a.cy}" x2="${wide ? z.cx : 0}" y2="${wide ? 0 : z.cy}">${P.map(p => `<stop offset="${pos(p).toFixed(3)}" stop-color="${p.s.c}"/>`).join('')}</linearGradient></defs>
-      <path class="life__glow" pathLength="1" d="${path}"/><path class="life__path" pathLength="1" d="${path}"/></svg>` +
-      P.map((p, i) => { const nm = t('lf_' + p.s.id), val = n(p.s.v);
-        const box = wide ? `left:${f1(p.cx - p.w / 2)}px;top:${f1(p.cy - p.d / 2)}px;width:${f1(p.w)}px` : `left:0;top:${f1(p.cy - p.h / 2)}px;width:100%;height:${f1(p.h)}px`;
-        return `<button type="button" class="life__n" data-id="${p.s.id}" aria-pressed="${p.s.id === st.nz}" aria-label="${esc(nm)}: ${val}" style="--c:${p.s.c};--i:${i};--d:${f1(p.d)}px;--cx:${f1(p.cx)}px;${box}"><span class="life__c">${p.d >= 34 ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p.s.ic}</svg>` : ''}</span><span class="life__t"><b>${val}</b><span>${nm}</span></span></button>`; }).join('');
+    const L = nzStages().filter(x => x.id !== 'spec'), mx = Math.max(...L.map(x => x.v));
+    host.style.height = ''; host.style.setProperty('--n', L.length);
+    host.innerHTML = L.map((s, i) => { const nm = t('lf_' + s.id), val = n(s.v);
+      return `<button type="button" class="lf" data-id="${s.id}" aria-pressed="${s.id === st.nz}" aria-label="${esc(nm)}: ${val}" style="--c:${s.c};--i:${i};--h:${Math.max(s.v / mx, .02).toFixed(4)}">
+        <span class="lf__t"><b>${val}</b><span>${nm}</span><em>${pct(s.v / nzTot * 100)}</em></span>
+        <span class="lf__bar"><i></i></span>
+        <span class="lf__ax"><span class="lf__ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${s.ic}</svg></span><span class="lf__k">${String(i + 1).padStart(2, '0')}</span></span>
+      </button>`; }).join('');
     const sp = nzStages().find(x => x.id === 'spec');
     $('#nzChips').innerHTML = sp ? `<button type="button" class="chip" data-id="spec" aria-pressed="${st.nz === 'spec'}" style="--c:${sp.c}">${t('lf_spec')} <b>${n(sp.v)}</b></button>` : '';
     host.classList.toggle('is-new', !!animate);
