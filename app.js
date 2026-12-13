@@ -1563,7 +1563,8 @@
   buildDossier();
   renderAll();
   bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz(); bindPicker(); bindRisks(); bindAtlas();
-  observe();
+  // если стоит экран входа — анимации появления запускаем только после ввода кода
+  (window.SB_GATE || Promise.resolve()).then(observe);
   // библиотеку графиков грузим после показа страницы, чтобы первый экран открывался мгновенно
   addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => loadLib().then(loadTypes).catch(() => {})));
 })();
