@@ -481,23 +481,77 @@
   }
   /* Карта — свёрнутое окно; кнопка или клик по региону открывают все данные на весь экран */
   const isFull = () => $('#atlas').classList.contains('is-full');
+  /* Карта: подогнать под новый размер сразу, без ожидания (и не перерисовывать, если размер тот же) */
+  let mapWH = '';
+  const el2key = () => { const e = $('#mapChart'); return e.clientWidth + 'x' + e.clientHeight; };
+  function fitMap() {
+    if (!charts.map) return;
+    const k = el2key(); if (k === mapWH) return;
+    mapWH = k; charts.map.resize(); charts.map.setOption(mapOption());
+  }
+  /* Где на экране сама карта Казахстана (её рамка внутри холста) */
+  function geoRect() { const e = $('#mapChart').getBoundingClientRect(), b = mapBox(); return { x: e.left + b.left, y: e.top + b.top, w: b.width, e }; }
+  /* Увеличение: окно раскрывается из рамки маленькой карты, а карта растёт с её места до полного размера.
+     Двигаются только transform (карта) и clip-path (окно) — браузер рисует это плавно */
+  const ZOOM = 760, ZEASE = 'cubic-bezier(.22, 1, .36, 1)';
+  function zoomAtlas(a, C, gs, g1, open, end) {
+    const m = $('#mapChart'), sc = gs.w / g1.w, W = innerWidth, H = innerHeight, r = parseFloat(getComputedStyle($('.map--full')).borderTopLeftRadius) || 0;
+    const tx = gs.x - g1.e.left - sc * (g1.x - g1.e.left), ty = gs.y - g1.e.top - sc * (g1.y - g1.e.top);
+    const clip = `inset(${C.top}px ${W - C.right}px ${H - C.bottom}px ${C.left}px round ${r}px)`, full = 'inset(0px 0px 0px 0px round 0px)';
+    const small = `translate(${tx}px, ${ty}px) scale(${sc})`, o = { duration: ZOOM, easing: ZEASE, fill: 'both' };
+    m.style.transformOrigin = '0 0'; m.style.willChange = 'transform';
+    a.classList.add('is-zoom', open ? 'is-zin' : 'is-zout');
+    const an = [a.animate({ clipPath: open ? [clip, full] : [full, clip] }, o), m.animate({ transform: open ? [small, 'none'] : ['none', small] }, o)];
+    const z = st.zoom = { an, open, end };
+    Promise.all(an.map(x => x.finished)).then(() => {
+      if (st.zoom !== z) return;
+      st.zoom = null;
+      an.forEach(x => x.cancel()); m.style.transformOrigin = ''; m.style.willChange = '';
+      a.classList.remove('is-zoom', 'is-zin', 'is-zout');
+      z.end();
+    }, () => {});
+  }
+  /* Нажали наоборот, пока карта ещё летит: развернуть ту же анимацию с текущего места */
+  function flipZoom(open, end) {
+    const z = st.zoom, a = $('#atlas');
+    z.open = open; z.end = end;
+    a.classList.remove('is-zin', 'is-zout'); void a.offsetWidth; a.classList.add(open ? 'is-zin' : 'is-zout');
+    z.an.forEach(x => x.reverse());
+  }
+  const afterOpen = () => { if (!charts.ds) loadLib().then(() => chartInits.dsChart()); };   // график досье — после анимации
+  function closeDone() {
+    const a = $('#atlas');
+    a.classList.remove('is-full', 'is-closing', 'is-fx'); document.documentElement.classList.remove('atlas-on');
+    $$('.atlas-ph').forEach(x => x.parentNode.removeChild(x));
+    scrollTo(0, st.atlasY || scrollY); fitMap();
+    $('#atlasOpen').focus({ preventScroll: true });
+  }
   function openAtlas() {
+    if (st.zoom && !st.zoom.open) { flipZoom(true, afterOpen); return; }
     if (isFull()) return;
     st.atlasY = scrollY; tlStop();
-    const a = $('#atlas'); a.classList.remove('is-closing'); a.classList.add('is-full');
+    const a = $('#atlas'), card = $('.map--full'), fx = !reduced && !!charts.map, cs = getComputedStyle(a);
+    const C0 = card.getBoundingClientRect(), g0 = fx && geoRect();
+    /* место в странице держит заглушка той же высоты, чтобы разделы ниже не прыгали */
+    const ph = document.createElement('div'); ph.className = 'atlas-ph';
+    ph.style.cssText = `height:${a.offsetHeight}px;margin:${cs.marginTop} 0 ${cs.marginBottom}`; a.after(ph);
+    a.classList.remove('is-closing'); if (fx) a.classList.add('is-fx', 'is-zoom');
+    a.classList.add('is-full');
     document.documentElement.classList.add('atlas-on');
     a.scrollTop = 0;
-    if (charts.map) requestAnimationFrame(() => charts.map.setOption(mapOption()));
     renderDossier(true);
-    if (!charts.ds) loadLib().then(() => chartInits.dsChart());   // график досье — сразу, не дожидаясь прокрутки
+    fitMap();
+    if (fx) { st.atlasFx = { C0, g0, w: innerWidth, h: innerHeight }; zoomAtlas(a, C0, g0, geoRect(), true, afterOpen); }
+    else { st.atlasFx = null; afterOpen(); }
     setTimeout(() => $('#atlasClose').focus({ preventScroll: true }), 60);
   }
   function closeAtlas() {
+    if (st.zoom) { if (st.zoom.open) flipZoom(false, closeDone); return; }
     if (!isFull()) return;
-    const a = $('#atlas');
-    const done = () => { a.classList.remove('is-full', 'is-closing'); document.documentElement.classList.remove('atlas-on'); scrollTo(0, st.atlasY || scrollY); $('#atlasOpen').focus({ preventScroll: true }); };
-    if (reduced) return done();
-    a.classList.add('is-closing'); setTimeout(done, 280);
+    const a = $('#atlas'), F = st.atlasFx;
+    if (!reduced && F && charts.map && F.w === innerWidth && F.h === innerHeight) return zoomAtlas(a, F.C0, F.g0, geoRect(), false, closeDone);
+    if (reduced) return closeDone();
+    a.classList.remove('is-fx'); a.classList.add('is-closing'); setTimeout(closeDone, 280);
   }
   function bindAtlas() {
     $('#atlasOpen').addEventListener('click', openAtlas);
@@ -506,17 +560,22 @@
     addEventListener('keydown', e => { if (e.key === 'Escape') closeAtlas(); });
   }
   function selectRegion(code, scroll, keep) {
-    if (code && !isFull()) { openAtlas(); keep = true; }
+    const opened = code && !isFull();
+    if (opened) { openAtlas(); keep = true; }
     st.region = code && (keep || st.region !== code) ? code : null; st.pinned = !!st.region;
     paintRegions(); renderDossier(true);
     $$('#rpick .rp').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.code || null) === st.region)));
     centerPick(true);
     $('#tableWrap').classList.toggle('is-gone', !!st.region);
     $$('#branchTable tbody tr').forEach(tr => tr.classList.toggle('is-active', tr.dataset.code === st.region));
-    if (scroll && st.region && isFull()) {   // подъехать к досье внутри окна
-      const sc = $('#atlas'), bar = getComputedStyle($('.atlas__top')).position === 'sticky' ? $('.atlas__top').offsetHeight : 0;
-      const top = $('#dossier').getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - bar - 16;
-      if (Math.abs(top - sc.scrollTop) > 40) sc.scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' });
+    if (scroll && st.region && isFull()) {   // подъехать к досье внутри окна — когда карта уже увеличилась
+      const go = () => {
+        if (!isFull() || !st.region) return;
+        const sc = $('#atlas'), bar = getComputedStyle($('.atlas__top')).position === 'sticky' ? $('.atlas__top').offsetHeight : 0;
+        const top = $('#dossier').getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - bar - 16;
+        if (Math.abs(top - sc.scrollTop) > 40) sc.scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' });
+      };
+      opened && st.zoom ? setTimeout(go, ZOOM + 250) : go();
     }
   }
 
@@ -1349,7 +1408,7 @@
     if (echarts.getInstanceByDom(el)) return echarts.getInstanceByDom(el);   // уже создан
     const c = echarts.init(el, null, { renderer: 'canvas' });
     c.setOption(optFn());
-    new ResizeObserver(() => c.resize()).observe(el);
+    new ResizeObserver(() => { if (c.getWidth() !== el.clientWidth || c.getHeight() !== el.clientHeight) c.resize(); }).observe(el);   // размер не менялся — не перерисовывать
     after && after(c);
     return c;
   }
@@ -1364,7 +1423,7 @@
       echarts.registerMap('kz', window.KZ_GEO);
       charts.map = makeChart('mapChart', mapOption, c => {
         c.on('click', p => { if (byCode[p.name]) selectRegion(p.name, true); });
-        let raf = 0; new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => c.setOption(mapOption())); }).observe($('#mapChart'));
+        mapWH = el2key(); let raf = 0; new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitMap); }).observe($('#mapChart'));
       });
       tweenMap();
     }

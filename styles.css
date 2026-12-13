@@ -1502,3 +1502,11 @@ html.atlas-on, html.atlas-on body { overflow: hidden; }
   .atlas.is-full .atlas__down:active { transform: scale(.96); }
   @keyframes downInR { from { opacity: 0; transform: translateY(8px); } }
 }
+
+/* ============ Увеличение карты: окно раскрывается из рамки, интерфейс проявляется после ============ */
+.atlas.is-full.is-fx { animation: none; }
+.atlas.is-full.is-zoom { overflow: hidden; }
+.atlas.is-zin .atlas__top, .atlas.is-zin .atlas__side, .atlas.is-zin .map--full > :not(.chart--map) { animation: zUi .5s var(--ease) .42s both; }
+.atlas.is-zout .atlas__top, .atlas.is-zout .atlas__side, .atlas.is-zout .map--full > :not(.chart--map) { animation: zUiOut .22s var(--ease) both; }
+@keyframes zUi { from { opacity: 0; } }
+@keyframes zUiOut { to { opacity: 0; } }
