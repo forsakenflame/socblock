@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=43">
+  <link rel="stylesheet" href="styles.css?v=44">
 </head>
 <body>
   <a class="skip" href="#overview" data-i18n="nav_overview">Обзор</a>
@@ -127,21 +127,32 @@
           <h2 data-i18n="reg_title">Филиалы на карте</h2>
           <p data-i18n="reg_lead"></p>
         </header>
-        <div class="seg reveal" role="tablist" id="metricTabs"></div>
-        <div class="map map--full reveal">
-          <div class="tl" id="mapTl" hidden>
-            <b class="tl__m" id="tlMonth"></b>
-            <button type="button" class="tl__btn" id="tlBtn" aria-pressed="false"></button>
+        <div class="atlas reveal" id="atlas">
+          <div class="atlas__top">
+            <div class="atlas__ttl"><span data-i18n="atlas_kicker">Все филиалы</span><b data-i18n="reg_title">Филиалы на карте</b></div>
+            <div class="seg" role="tablist" id="metricTabs"></div>
+            <button type="button" class="atlas__x" id="atlasClose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg><span data-i18n="atlas_close">Свернуть</span></button>
           </div>
-          <div class="chart chart--map" id="mapChart" role="img"></div>
-          <p class="map__per" id="mapPer"></p>
-          <div class="legend" id="mapLegend" aria-hidden="true"></div>
-          <p class="map__hint" data-i18n="map_hint"></p>
-        </div>
-        <div class="rpick reveal" id="rpick" role="group"></div>
-        <div class="dossier reveal" id="dossier" aria-live="polite"></div>
-        <div class="table-wrap reveal" id="tableWrap">
-          <table class="table" id="branchTable"></table>
+          <div class="atlas__body">
+            <div class="map map--full">
+              <div class="tl" id="mapTl" hidden>
+                <b class="tl__m" id="tlMonth"></b>
+                <button type="button" class="tl__btn" id="tlBtn" aria-pressed="false"></button>
+              </div>
+              <div class="chart chart--map" id="mapChart" role="img"></div>
+              <p class="map__per" id="mapPer"></p>
+              <div class="legend" id="mapLegend" aria-hidden="true"></div>
+              <p class="map__hint"><span class="hint--min" data-i18n="map_hint"></span><span class="hint--max" data-i18n="map_hint_full"></span></p>
+              <button type="button" class="atlas__open" id="atlasOpen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><span data-i18n="atlas_open">Открыть все данные</span></button>
+            </div>
+            <div class="atlas__side" id="atlasSide">
+              <div class="rpick" id="rpick" role="group"></div>
+              <div class="dossier is-in" id="dossier" aria-live="polite"></div>
+              <div class="table-wrap" id="tableWrap">
+                <table class="table" id="branchTable"></table>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -196,7 +207,7 @@
           </div>
           <div class="mio__tbl">
             <div class="panel__head"><h4 data-i18n="mio_banks"></h4><span data-i18n="mio_note"></span></div>
-            <div class="table-wrap"><table class="table table--mio" id="mioTable"></table></div>
+            <ol class="bk" id="mioBanks"></ol>
           </div>
         </div>
         <div class="fees reveal">
@@ -260,13 +271,7 @@
           <p data-i18n="ch_lead"></p>
         </header>
         <div class="channels">
-          <div class="channels__donut reveal">
-            <div class="chart chart--donut" id="donutChart" role="img"></div>
-            <div class="donut__center" aria-hidden="true">
-              <b id="donutValue"></b>
-              <span id="donutLabel"></span>
-            </div>
-          </div>
+          <div class="shares reveal" id="shares"></div>
           <div class="channels__side reveal">
             <div class="chlist" id="chList" role="tablist"></div>
             <div class="chdetail" id="chDetail" aria-live="polite"></div>
@@ -397,7 +402,7 @@
   <script src="data-pay.js?v=5" defer></script>
   <script src="data-extra.js?v=1" defer></script>
   <script src="data-fin.js?v=1" defer></script>
-  <script src="i18n.js?v=33" defer></script>
-  <script src="app.js?v=40" defer></script>
+  <script src="i18n.js?v=34" defer></script>
+  <script src="app.js?v=41" defer></script>
 </body>
 </html>

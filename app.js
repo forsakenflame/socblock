@@ -197,34 +197,21 @@
       </button>`).join('');
     $('#chList').onclick = e => { const b = e.target.closest('.chbtn'); if (b) pickChannel(+b.dataset.i); };
     renderChDetail(false);
-    renderDonutCenter();
+    renderShares();
   }
-  let donutShown = null, donutAnim = 0;
-  function renderDonutCenter(animate) {
-    const c = D.channels[st.channel], to = c.value / chTotal() * 100;
-    const val = $('#donutValue'), label = $('#donutLabel');
-    cancelAnimationFrame(donutAnim);
-    if (!animate || reduced || donutShown === null) {
-      donutShown = to; val.textContent = pct(to); label.textContent = t('ch_' + c.id); return;
-    }
-    const from = donutShown, t0 = performance.now(), dur = 650;
-    label.classList.add('is-out');
-    setTimeout(() => { label.textContent = t('ch_' + c.id); label.classList.remove('is-out'); }, 200);
-    const step = now => {
-      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
-      donutShown = from + (to - from) * e; val.textContent = pct(donutShown);
-      if (p < 1) donutAnim = requestAnimationFrame(step);
-    };
-    donutAnim = requestAnimationFrame(step);
-    clearTimeout(renderDonutCenter.safe);
-    renderDonutCenter.safe = setTimeout(() => { if (st.channel === D.channels.indexOf(c)) { donutShown = to; val.textContent = pct(to); } }, dur + 100);
+  function renderShares() {
+    const total = chTotal(), host = $('#shares');
+    host.innerHTML = `<div class="shares__h"><span>${t('sh_title')}</span><b>${n(total)}</b></div><div class="shares__col">` +
+      D.channels.map((c, i) => { const p = c.value / total * 100; return `<button type="button" class="sh${p < 11 ? ' sh--sm' : ''}" data-i="${i}" aria-pressed="${i === st.channel}" style="--c:${CH_COL[c.id]};--i:${i};flex-grow:${c.value}">
+        <span class="sh__t"><span class="sh__n">${t('ch_' + c.id)}</span><span class="sh__v">${n(c.value)}</span></span><span class="sh__p">${pct(p)}</span></button>`; }).join('') + '</div>';
+    host.onclick = e => { const b = e.target.closest('.sh'); if (b) pickChannel(+b.dataset.i); };
   }
   function pickChannel(i) {
     if (i === st.channel) return;
     st.channel = i; st.showAll = false;
     $$('.chbtn').forEach(b => b.setAttribute('aria-selected', String(+b.dataset.i === i)));
-    renderChDetail(true); renderDonutCenter(true);
-    if (charts.donut) charts.donut.setOption(donutOption());
+    renderChDetail(true);
+    $$('#shares .sh').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.i === i)));
   }
   function barsHTML(items, dict, color, limit) {
     const max = Math.max(...items.map(x => x[1]));
@@ -251,23 +238,6 @@
     if (more) more.onclick = () => { st.showAll = !st.showAll; renderChDetail(false); };
     if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
   }
-  function donutOption() {
-    const total = chTotal(), ch = D.channels;
-    return {
-      textStyle: baseText, animationDuration: 1600, animationEasing: 'cubicOut', animationDurationUpdate: 500,
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: p => `<b>${esc(p.name)}</b><br>${n(ch[p.dataIndex].value)} · ${pct(p.value)}` },
-      polar: { radius: ['40%', '97%'] },
-      angleAxis: { max: Math.max(...ch.map(c => c.value)) / total * 100 / .86, startAngle: 90, show: false },   // самое большое кольцо — почти полный круг
-      radiusAxis: { type: 'category', data: ch.map(c => t('ch_' + c.id)), show: false, inverse: true },
-      series: [{
-        type: 'bar', coordinateSystem: 'polar', roundCap: true, barWidth: '64%', showBackground: true,
-        backgroundStyle: { color: 'rgba(214,255,236,.045)' },
-        emphasis: { focus: 'none', itemStyle: { opacity: 1 } },
-        data: ch.map((c, i) => ({ name: t('ch_' + c.id), value: +(c.value / total * 100).toFixed(2),
-          itemStyle: { color: CH_COL[c.id], opacity: i === st.channel ? 1 : .38, shadowBlur: i === st.channel ? 16 : 0, shadowColor: hexA(CH_COL[c.id], .6) } }))
-      }]
-    };
-  }
 
   /* ---------- 4. Регионы ---------- */
   const B = D.branches.map(r => ({
@@ -289,6 +259,9 @@
   };
   const CITY = { KZ71: [71.45, 51.15], KZ75: [76.92, 43.25], KZ79: [69.6, 42.33] };
   const regionName = code => (window.BRANCH[code] || {})[st.lang] || code;
+  const fullParts = code => ((window.REGFULL || {})[code] || {})[st.lang] || [regionName(code)];
+  const fullName = code => cap(fullParts(code).join(' '));
+  const OBL = /^(область|облысы)$/;
 
   function renderMetricTabs() {
     seg($('#metricTabs'), Object.keys(METRICS).map(k => [k, t('m_' + k)]), st.metric, id => {
@@ -299,6 +272,15 @@
   function mapPeriod() {
     $('#mapTl').hidden = st.metric !== 'pay'; $('#mapPer').hidden = st.metric === 'pay';
     $('#mapPer').textContent = t('map_per', { p: D.period[st.lang] });
+  }
+  /* Карта всегда в своих пропорциях, по центру окна — в любом размере */
+  let KZ_A = 0;
+  function mapBox() {
+    if (!KZ_A) { const xs = [], ys = []; for (const f of window.KZ_GEO.features) f.geometry.coordinates.flat(2).forEach(q => { xs.push(q[0]); ys.push(q[1]); });
+      KZ_A = (Math.max(...xs) - Math.min(...xs)) * .68 / (Math.max(...ys) - Math.min(...ys)); }
+    const el = $('#mapChart'), W = Math.max(el.clientWidth - 32, 100), H = Math.max(el.clientHeight - 72, 80);
+    const w = Math.min(W, H * KZ_A), h = w / KZ_A;
+    return { left: Math.round((el.clientWidth - w) / 2), top: Math.round(24 + (H - h) / 2), width: Math.round(w), height: Math.round(h) };
   }
   function mapOption() {
     const m = METRICS[st.metric];
@@ -311,13 +293,13 @@
       textStyle: baseText, animationDurationUpdate: 0,
       tooltip: { ...tooltipBase, trigger: 'item', formatter: p => byCode[p.name] ? tipRegion(p.name) : '' },
       geo: {
-        map: 'kz', roam: false, aspectScale: 0.68, left: 16, right: 16, top: 24, bottom: 48,
+        map: 'kz', roam: false, aspectScale: 0.68, ...mapBox(),
         selectedMode: false,
         itemStyle: { borderColor: 'rgba(8,19,15,.9)', borderWidth: 1.2, areaColor: '#163026' },
-        emphasis: { label: { show: lblOn(), color: '#08130f', textBorderWidth: 0, rich: lblRich('#08130f') }, itemStyle: { areaColor: 'rgba(233,245,239,.88)', borderColor: '#e9f5ef', borderWidth: 1.5 } },
+        emphasis: { label: { show: lblOn(), color: '#08130f', textShadowBlur: 0, rich: lblRich('#08130f') }, itemStyle: { areaColor: 'rgba(233,245,239,.88)', borderColor: '#e9f5ef', borderWidth: 1.5 } },
         regions: regionsOpt(),
-        label: { show: lblOn(), formatter: p => CITY[p.name] || !byCode[p.name] ? '' : `{n|${regionName(p.name)}}\n{v|${m.fmt(m.val(byCode[p.name]))}}`,
-          color: COL.ink, textBorderColor: 'rgba(8,19,15,.85)', textBorderWidth: 2.5, rich: lblRich(COL.ink) }
+        label: { show: lblOn(), formatter: p => CITY[p.name] || !byCode[p.name] ? '' : fullParts(p.name).map(x => `{${OBL.test(x) ? 'o' : 'n'}|${x}}`).join('\n') + `\n{v|${m.fmt(m.val(byCode[p.name]))}}`,
+          color: COL.ink, textShadowColor: 'rgba(4,10,8,.9)', textShadowBlur: 6, rich: lblRich(COL.ink) }
       },
       series: [
         { type: 'map', geoIndex: 0, emphasis: { disabled: true }, select: { disabled: true }, data: B.map(b => ({ name: b.code, value: m.val(b) })) },
@@ -331,13 +313,15 @@
     };
   }
   /* Подписи с цифрами внутри регионов — когда карта достаточно широкая */
-  const lblOn = () => { const el = $('#mapChart'); return (el ? el.clientWidth : innerWidth) >= 620; };
-  const lblRich = c => ({ n: { color: c, fontSize: 11, lineHeight: 15, opacity: .85 }, v: { color: c, fontSize: 13, fontWeight: 700, lineHeight: 17, fontFamily: 'Golos Text, system-ui, sans-serif' } });
+  const lblOn = () => { const el = $('#mapChart'); return (el ? el.clientWidth : innerWidth) >= 600; };
+  const lblRich = c => ({ n: { color: c, fontSize: 11.5, fontWeight: 600, lineHeight: 14, fontFamily: 'Golos Text, system-ui, sans-serif' },
+    o: { color: c, fontSize: 9.5, lineHeight: 12, opacity: .6, fontFamily: 'Golos Text, system-ui, sans-serif' },
+    v: { color: c, fontSize: 12.5, fontWeight: 500, lineHeight: 19, fontFamily: 'Unbounded, Golos Text, sans-serif' } });
   const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + pct(Math.abs(v));
   function tipRegion(code) {
     const b = byCode[code], i = RIDX[code], mm = st.mapM, pay = regPay(i, mm), ppl = regPay(i, mm, 0);
     const row = (l, v, x = '') => `<tr><td>${l}</td><td><b>${v}</b>${x ? ` <small>${x}</small>` : ''}</td></tr>`;
-    return `<b class="tip__h">${esc(regionName(code))}</b><table class="tip">` +
+    return `<b class="tip__h">${esc(fullName(code))}</b><table class="tip">` +
       row(t('m_appointments'), n(b.app), sgn((b.app / b.appPrev - 1) * 100) + ' ' + t('vs25s')) +
       row(t('m_refusals'), n(b.ref), sgn((b.ref / b.refPrev - 1) * 100) + ' ' + t('vs25s')) +
       row(t('m_refusal_rate'), pct(b.rate)) + row(t('m_returns'), n(b.ret)) +
@@ -360,10 +344,13 @@
     }
     return out;
   }
+  const LBL_OFF = { KZ61: [-6, -26], KZ19: [-8, -6] };   // подписи, которые иначе наезжают на города
   function regionsOpt() {
     return B.map(b => {
       const on = st.pinned && st.region === b.code;
-      return { name: b.code, itemStyle: { areaColor: rgb(shown[b.code] || BASE), borderColor: on ? COL.gold : 'rgba(8,19,15,.9)', borderWidth: on ? 3 : 1.2, opacity: st.region && !on ? .55 : 1 } };
+      const c = shown[b.code] || BASE, light = (c[0] * .299 + c[1] * .587 + c[2] * .114) / 255 > .5;   // светлая заливка — тёмная подпись
+      return { name: b.code, itemStyle: { areaColor: rgb(c), borderColor: on ? COL.gold : 'rgba(8,19,15,.9)', borderWidth: on ? 3 : 1.2, opacity: st.region && !on ? .55 : 1 },
+        label: { color: light ? '#08130f' : COL.ink, textShadowBlur: light ? 0 : 6, rich: lblRich(light ? '#08130f' : COL.ink), offset: LBL_OFF[b.code] || [0, 0] } };
     });
   }
   function paintRegions() { if (charts.map) charts.map.setOption({ geo: { regions: regionsOpt() } }); }
@@ -419,7 +406,7 @@
     const ytdOf = idx => { let v = 0; for (let q = 0; q <= m; q++) ACC_IDS.forEach(k => v += regAcc(idx, k, q)); return v; };
     const ytd = ytdOf(d.idx), ytdAll = ytdOf(all.idx), sumM = ACC_IDS.reduce((a, k) => a + regAcc(d.idx, k, m), 0), ppl = ACC_IDS.reduce((a, k) => a + regAcc(d.idx, k, m, 0), 0);
     const rate = d.ref / d.app * 100, rateAll = all.ref / all.app * 100, rate25 = d.refPrev / d.appPrev * 100;
-    $('#dsHead').innerHTML = `<div class="ds__title"><span class="ds__kicker">${t(code ? 'ds_region' : 'ds_country')}</span><h3>${esc(code ? regionName(code) : t('ds_all'))}</h3></div>` +
+    $('#dsHead').innerHTML = `<div class="ds__title"><span class="ds__kicker">${t(code ? 'ds_region' : 'ds_country')}</span><h3>${esc(code ? fullName(code) : t('ds_all'))}</h3></div>` +
       (code ? `<div class="ds__chips"><span class="ds__chip">${t('ds_rank', { r: rank, n: B.length })}</span><span class="ds__chip">${t('ds_share', { p: pct(d.app / all.app * 100) })}</span>
         <span class="ds__nav"><button type="button" class="ds__arr" data-d="-1" aria-label="${t('ds_prev')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><button type="button" class="ds__arr" data-d="1" aria-label="${t('ds_next')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></span>
         <button type="button" class="more more--sm ds__reset">${t('ds_reset')}</button></div>` : `<p class="ds__hint">${t('ds_hint')}</p>`);
@@ -492,16 +479,42 @@
       selectRegion(nx, false, true); const f = $(`.ds__arr[data-d="${a.dataset.d}"]`); if (f) f.focus({ preventScroll: true });
     });
   }
+  /* Карта — свёрнутое окно; кнопка или клик по региону открывают все данные на весь экран */
+  const isFull = () => $('#atlas').classList.contains('is-full');
+  function openAtlas() {
+    if (isFull()) return;
+    st.atlasY = scrollY; tlStop();
+    const a = $('#atlas'); a.classList.remove('is-closing'); a.classList.add('is-full');
+    document.documentElement.classList.add('atlas-on');
+    a.scrollTop = 0; $('#atlasSide').scrollTop = 0;
+    renderDossier(true);
+    if (!charts.ds) loadLib().then(() => chartInits.dsChart());   // график досье — сразу, не дожидаясь прокрутки
+    setTimeout(() => $('#atlasClose').focus({ preventScroll: true }), 60);
+  }
+  function closeAtlas() {
+    if (!isFull()) return;
+    const a = $('#atlas');
+    const done = () => { a.classList.remove('is-full', 'is-closing'); document.documentElement.classList.remove('atlas-on'); scrollTo(0, st.atlasY || scrollY); $('#atlasOpen').focus({ preventScroll: true }); };
+    if (reduced) return done();
+    a.classList.add('is-closing'); setTimeout(done, 280);
+  }
+  function bindAtlas() {
+    $('#atlasOpen').addEventListener('click', openAtlas);
+    $('#atlasClose').addEventListener('click', closeAtlas);
+    addEventListener('keydown', e => { if (e.key === 'Escape') closeAtlas(); });
+  }
   function selectRegion(code, scroll, keep) {
+    if (code && !isFull()) { openAtlas(); keep = true; }
     st.region = code && (keep || st.region !== code) ? code : null; st.pinned = !!st.region;
     paintRegions(); renderDossier(true);
     $$('#rpick .rp').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.code || null) === st.region)));
     centerPick(true);
     $('#tableWrap').classList.toggle('is-gone', !!st.region);
     $$('#branchTable tbody tr').forEach(tr => tr.classList.toggle('is-active', tr.dataset.code === st.region));
-    if (scroll && st.region) {   // досье ниже экрана — мягко подъехать к нему
-      const r = $('#dossier').getBoundingClientRect();
-      if (r.top > innerHeight - 140 || r.top < 0) smoothScrollTo(r.top + scrollY - $('#bar').offsetHeight - 16, 1000);
+    if (scroll && st.region && isFull()) {   // подъехать к досье внутри окна
+      const side = $('#atlasSide'), sc = getComputedStyle(side).overflowY === 'auto' ? side : $('#atlas');
+      const top = $('#dossier').getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - (sc === side ? 8 : $('.atlas__top').offsetHeight + 8);
+      if (Math.abs(top - sc.scrollTop) > 40) sc.scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' });
     }
   }
 
@@ -907,18 +920,14 @@
     const sum = xs.map((_, m) => accOk(k, m) ? +(accSum(k, m) / div).toFixed(2) : null);
     return {
       textStyle: baseText, animationDuration: 1600, animationEasing: 'cubicInOut', animationDurationUpdate: 600,
-      grid: { left: 4, right: 14, top: 30, bottom: 4, containLabel: true },
-      legend: { top: 0, right: 0, itemWidth: 14, itemHeight: 4, textStyle: { color: COL.soft }, data: [t('legend_sum'), t('legend_cnt')] },
+      grid: { left: 4, right: 14, top: 26, bottom: 4, containLabel: true },
       tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: ptr, formatter: ps => `<b>${cap(mon(ps[0].dataIndex))} 2026</b><br>` +
         (accOk(k, ps[0].dataIndex) ? `${t('legend_sum')}: ${tgs(accSum(k, ps[0].dataIndex))}<br>${t('legend_cnt')}: ${n(accSum(k, ps[0].dataIndex, 0))}` : t('pay_nodata')) },
       xAxis: axisX(xs),
-      yAxis: [axisY(v => fx(v, 0)), { type: 'value', scale: true, splitLine: { show: false }, axisLabel: { show: false } }],
+      yAxis: { ...axisY(v => fx(v, 0)), name: div === 1e9 ? t('bln') : t('mlnT'), nameTextStyle: { color: COL.faint, align: 'left' } },
       series: [
         { name: t('legend_sum'), type: 'line', smooth: .35, symbol: 'circle', symbolSize: 6, showSymbol: false, connectNulls: false,
           lineStyle: glow(c, 3), itemStyle: { color: c }, areaStyle: { color: vgrad(c, .45, 0) }, data: sum },
-        { name: t('legend_cnt'), type: 'line', yAxisIndex: 1, smooth: .35, symbol: 'none', connectNulls: false,
-          lineStyle: { color: hexA(COL.ink, .7), width: 1.5, type: [5, 5] }, itemStyle: { color: COL.ink },
-          data: xs.map((_, m) => accOk(k, m) ? accSum(k, m, 0) : null) },
         { type: 'effectScatter', z: 20, symbolSize: 11, rippleEffect: { scale: 3, brushType: 'stroke', period: 2.6 }, tooltip: { show: false },
           itemStyle: { color: c, borderColor: '#08130f', borderWidth: 2, shadowBlur: 12, shadowColor: hexA(c, .8) },
           data: sum[st.pm] == null ? [] : [[st.pm, sum[st.pm]]], animationDelay: 1400 }
@@ -1074,7 +1083,8 @@
   const FIN = window.FIN;
   const SRC_COL = { msp: COL.accent, moh: COL.sky, mio: COL.gold, enpf: COL.violet };
   const big = v => { const q = tg(v); return `${num(q.v, { dec: q.dec })}<small>${q.u}</small>`; };
-  const planRow = (i, name, pl, fa, c, up) => cmpRow(i, name, pl, fa, Math.max(pl, fa) || 1, `<span class="cmp__v"><small>${tgs(pl)}</small><b>${tgs(fa)}</b><span class="delta delta--${up && fa >= pl ? 'up' : 'flat'}">${pct(fa / pl * 100, 0)}</span></span>`).replace('<li style="', `<li style="--c:${c};`);
+  const planV = (pl, fa, up) => `<span class="cmp__v"><b>${tgs(fa)}</b><small>${t('plan_of', { v: tgs(pl) })}</small><span class="delta delta--${up && fa >= pl ? 'up' : fa >= pl ? 'flat' : 'flat'}">${pct(fa / pl * 100, 0)}</span></span>`;
+  const planRow = (i, name, pl, fa, c, up) => cmpRow(i, name, pl, fa, Math.max(pl, fa) || 1, planV(pl, fa, up)).replace('<li style="', `<li style="--c:${c};`);
   function renderFin() {
     const F = FIN, S = (a, i) => a.reduce((q, x) => q + x[i], 0);
     const gP = S(F.gross, 1), gF = S(F.gross, 2), cP = S(F.cost, 1), cF = S(F.cost, 2), nP = S(F.net, 1), nF = S(F.net, 2);
@@ -1087,9 +1097,9 @@
     armCounters($('#finKpis'));
     const CC = { fee_rb: COL.coral, fee_enpf: COL.violet, fee_mio: COL.gold, kc_pay: COL.sky, kc_pay2: COL.sky, sobs: COL.sky, fasti: COL.sky, gate: COL.sky };
     $('#costList').innerHTML = F.cost.map(([k, pl, fa], i) => planRow(i, t('cost_' + k), pl, fa, CC[k])).join('') +
-      `<li class="cmp__tot"><span class="cmp__n">${t('total')}</span><span class="cmp__v"><small>${tgs(cP)}</small><b>${tgs(cF)}</b><span class="delta delta--flat">${pct(cF / cP * 100, 0)}</span></span></li>`;
+      `<li class="cmp__tot"><span class="cmp__n">${t('total')}</span>${planV(cP, cF)}</li>`;
     $('#netList').innerHTML = F.net.map(([k, pl, fa], i) => planRow(i, t('inc_' + k), pl, fa, SRC_COL[k], true)).join('') +
-      `<li class="cmp__tot"><span class="cmp__n">${t('total')}</span><span class="cmp__v"><small>${tgs(nP)}</small><b>${tgs(nF)}</b><span class="delta delta--${nF >= nP ? 'up' : 'flat'}">${pct(nF / nP * 100, 0)}</span></span></li>`;
+      `<li class="cmp__tot"><span class="cmp__n">${t('total')}</span>${planV(nP, nF, true)}</li>`;
     // выплаты МИО
     const M = F.mio, bc = M.banks.filter(b => b[1] > 0), cnt = S(bc, 1), sum = S(M.kinds, 2), fee = S(bc, 3), con = S(bc, 4);
     $('#mioTot').innerHTML = big(sum);
@@ -1099,10 +1109,19 @@
       <dl>${M.kinds.map(([k, c, v]) => `<div style="--c:${KC[k]}"><dt>${t('mk_' + k)}</dt><dd><b>${pct(v / sum * 100)}</b> · ${tgs(v)}<small>${cnts(c)} ${t('mio_pay')}</small></dd></div>`).join('')}</dl>`;
     const wt = S(M.ways, 1);
     $('#mioWays').innerHTML = `<h5>${t('mio_ways')}</h5><ul>${M.ways.map(([k, c]) => `<li><b>${pct(c / wt * 100, 0)}</b><span>${t('mw_' + k)}</span></li>`).join('')}</ul>`;
-    $('#mioTable').innerHTML = `<thead><tr><th scope="col">${t('col_bank')}</th><th scope="col">${t('mio_c_cnt')}</th><th scope="col">${t('mio_c_share')}</th><th scope="col">${t('mio_c_fee')}</th><th scope="col">${t('mio_c_con')}</th><th scope="col">${t('mio_c_use')}</th></tr></thead>
-      <tbody>${bc.map(([nm, c, , f, k]) => `<tr><td><span class="dot" style="--c:${bankCol(nm)}"></span>${esc(bankName(nm))}</td><td>${n(c)}</td><td>${pct(c / cnt * 100)}</td>
-        <td>${f ? tgs(f) : '—'}</td><td>${k ? tgs(k) : '—'}</td><td>${k ? `<span class="use" style="--w:${Math.min(f / k, 1)}"><i></i>${pct(f / k * 100, 0)}</span>` : '—'}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>${t('total')}</td><td>${n(cnt)}</td><td>100%</td><td>${tgs(fee)}</td><td>${tgs(con)}</td><td></td></tr></tfoot>`;
+    const big4 = bc.filter(b => b[1] / cnt >= .01), rest = bc.filter(b => b[1] / cnt < .01), mx = bc[0][1];
+    const bRow = ([nm, c, , f, k], q) => `<li class="bk__r" style="--i:${q};--w:${Math.max(c / mx, .004)}">
+        <span class="bk__n">${esc(bankName(nm))}</span><span class="bk__p">${pct(c / cnt * 100)}</span>
+        <span class="bk__bar"><i></i></span>
+        <span class="bk__x">${cnts(c)} ${t('mio_pay')}${f ? ` · ${t('bk_fee')} <b>${tgs(f)}</b>` : ''}${k ? ` <em class="bk__k${f > k ? ' is-over' : ''}">${t('bk_con', { v: tgs(k), p: pct(f / k * 100, 0) })}</em>` : ''}</span></li>`;
+    const rc = rest.reduce((a, b) => a + b[1], 0);
+    $('#mioBanks').innerHTML = big4.map(bRow).join('') +
+      (rest.length ? `<li class="bk__more"><button type="button" class="more more--sm" aria-expanded="false">${t('bk_more', { n: rest.length, p: pct(rc / cnt * 100) })}</button><ol class="bk bk--rest" hidden>${rest.map((b, q) => bRow(b, q)).join('')}</ol></li>` : '') +
+      `<li class="bk__tot"><span>${t('total')}</span><span>${cnts(cnt)} ${t('mio_pay')} · ${t('bk_fee')} <b>${tgs(fee)}</b> · ${t('bk_con_tot', { v: tgs(con) })}</span></li>`;
+    const mb = $('#mioBanks .bk__more button');
+    if (mb) mb.onclick = () => { const o = mb.nextElementSibling, open = o.hidden; o.hidden = !open; mb.setAttribute('aria-expanded', String(open));
+      mb.textContent = open ? t('collapse') : t('bk_more', { n: rest.length, p: pct(rc / cnt * 100) }); if (open) requestAnimationFrame(() => o.classList.add('is-in')); };
+    requestAnimationFrame(() => $('#mioBanks').classList.add('is-in'));
     armCounters($('.mio'));
     if (charts.wf) charts.wf.setOption(wfOption());
     if (charts.incm) charts.incm.setOption(incmOption());
@@ -1342,6 +1361,7 @@
   const loadLib = () => libPromise || (libPromise = loadScript('vendor/echarts.min.js').then(() => loadScript('vendor/kz-map.js')));
   function makeChart(id, optFn, after) {
     const el = document.getElementById(id);
+    if (echarts.getInstanceByDom(el)) return echarts.getInstanceByDom(el);   // уже создан
     const c = echarts.init(el, null, { renderer: 'canvas' });
     c.setOption(optFn());
     new ResizeObserver(() => c.resize()).observe(el);
@@ -1355,16 +1375,11 @@
     wfChart: () => { charts.wf = makeChart('wfChart', wfOption); },
     incmChart: () => { charts.incm = makeChart('incmChart', incmOption); },
     accChart: () => { charts.acc = makeChart('accChart', accOption, c => monthClick(c, pickMonth)); },
-    donutChart: () => {
-      charts.donut = makeChart('donutChart', donutOption, c => {
-        c.on('click', p => pickChannel(p.dataIndex));
-      });
-    },
     mapChart: () => {
       echarts.registerMap('kz', window.KZ_GEO);
       charts.map = makeChart('mapChart', mapOption, c => {
         c.on('click', p => { if (byCode[p.name]) selectRegion(p.name, true); });
-        let wide = lblOn(); new ResizeObserver(() => { if (wide !== lblOn()) { wide = lblOn(); c.setOption(mapOption()); } }).observe($('#mapChart'));
+        let raf = 0; new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => c.setOption(mapOption())); }).observe($('#mapChart'));
       });
       tweenMap();
     }
@@ -1395,7 +1410,7 @@
         Promise.all([loadLib(), document.fonts ? document.fonts.ready : null]).then(go);
       }
     }, { rootMargin: '0px 0px -10% 0px', threshold: 0.2 });
-    ['payChart', 'accChart', 'growthChart', 'donutChart', 'mapChart', 'dsChart', 'wfChart', 'incmChart'].forEach(id => cio.observe(document.getElementById(id)));
+    ['payChart', 'accChart', 'growthChart', 'mapChart', 'dsChart', 'wfChart', 'incmChart'].forEach(id => cio.observe(document.getElementById(id)));
   }
 
   /* ---------- Плавная прокрутка (свои 0,9–2 с) ---------- */
@@ -1453,7 +1468,7 @@
     }));
     // Пульт презентации / клавиши PageDown, PageUp — к следующему разделу
     addEventListener('keydown', e => {
-      if (!['PageDown', 'PageUp'].includes(e.key) || e.target.closest('input, textarea')) return;
+      if (!['PageDown', 'PageUp'].includes(e.key) || e.target.closest('input, textarea') || isFull()) return;
       e.preventDefault();
       const tops = sections().map(secTop), y = scrollY + 4;
       const next = e.key === 'PageDown' ? tops.find(v => v > y) : [...tops].reverse().find(v => v < y - 8);
@@ -1484,7 +1499,6 @@
       if (charts.growth) charts.growth.setOption(growthOption());
       if (charts.pay) charts.pay.setOption(payOption());
       if (charts.acc) charts.acc.setOption(accOption());
-      if (charts.donut) charts.donut.setOption(donutOption());
       if (charts.map) updateMap();
       ['ds', 'wf', 'incm'].forEach(k => charts[k] && charts[k].setOption({ ds: dsOption, wf: wfOption, incm: incmOption }[k](), { replaceMerge: ['series'] }));
     });
@@ -1503,7 +1517,7 @@
   scrollTo(0, 0);
   buildDossier();
   renderAll();
-  bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz(); bindPicker(); bindRisks();
+  bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz(); bindPicker(); bindRisks(); bindAtlas();
   observe();
   // библиотеку графиков грузим после показа страницы, чтобы первый экран открывался мгновенно
   addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => loadLib().then(loadTypes).catch(() => {})));
