@@ -1530,3 +1530,8 @@ html.atlas-on, html.atlas-on body { overflow: hidden; }
 #east .delta--down { color: var(--bad); background: rgba(242,131,111,.14); }
 /* кнопка «Свернуть» — той же высоты, что полоса вкладок, и на одной линии с ней */
 @media (min-width: 761px) { .atlas.is-full .atlas__x { min-height: 52px; padding: 0 20px; } .atlas.is-full .atlas__top { align-items: center; } }
+
+/* «Откуда приходят услуги»: строки идут плотно, без растяжки на высоту соседней карточки */
+#eaSrc { flex: none; align-content: start; gap: 18px; }
+.ea__grid { align-items: start; }
+@media (min-width: 1101px) { .ea__grid > .panel:first-child { position: sticky; top: 92px; } }
