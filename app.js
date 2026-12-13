@@ -493,12 +493,13 @@
   function geoRect() { const e = $('#mapChart').getBoundingClientRect(), b = mapBox(); return { x: e.left + b.left, y: e.top + b.top, w: b.width, e }; }
   /* Увеличение: окно раскрывается из рамки маленькой карты, а карта растёт с её места до полного размера.
      Двигаются только transform (карта) и clip-path (окно) — браузер рисует это плавно */
-  const ZOOM = 760, ZEASE = 'cubic-bezier(.22, 1, .36, 1)';
+  /* открытие — мягко и подольше; сворачивание — короче и с чётким концом, чтобы не было «мёртвого» хвоста */
+  const ZOOM = 760, ZEASE = 'cubic-bezier(.22, 1, .36, 1)', ZOUT = 460, ZEASE_OUT = 'cubic-bezier(.55, 0, .25, 1)';
   function zoomAtlas(a, C, gs, g1, open, end) {
     const m = $('#mapChart'), sc = gs.w / g1.w, W = innerWidth, H = innerHeight, r = parseFloat(getComputedStyle($('.map--full')).borderTopLeftRadius) || 0;
     const tx = gs.x - g1.e.left - sc * (g1.x - g1.e.left), ty = gs.y - g1.e.top - sc * (g1.y - g1.e.top);
     const clip = `inset(${C.top}px ${W - C.right}px ${H - C.bottom}px ${C.left}px round ${r}px)`, full = 'inset(0px 0px 0px 0px round 0px)';
-    const small = `translate(${tx}px, ${ty}px) scale(${sc})`, o = { duration: ZOOM, easing: ZEASE, fill: 'both' };
+    const small = `translate(${tx}px, ${ty}px) scale(${sc})`, o = open ? { duration: ZOOM, easing: ZEASE, fill: 'both' } : { duration: ZOUT, easing: ZEASE_OUT, fill: 'both' };
     m.style.transformOrigin = '0 0'; m.style.willChange = 'transform';
     a.classList.add('is-zoom', open ? 'is-zin' : 'is-zout');
     const an = [a.animate({ clipPath: open ? [clip, full] : [full, clip] }, o), m.animate({ transform: open ? [small, 'none'] : ['none', small] }, o)];
@@ -1351,7 +1352,7 @@
     const sa = EA.src.reduce((a, x) => a + x[1], 0), sb = EA.src.reduce((a, x) => a + x[2], 0), mx = Math.max(...EA.src.map(x => Math.max(x[1] / sa, x[2] / sb)));
     $('#eaSrc').innerHTML = EA.src.map(([id, a, b], i) => {
       const d = b / sb * 100 - a / sa * 100;
-      return cmpRow(i, t('es_' + id), a / sa, b / sb, mx, `<span class="cmp__v"><b>${pct(b / sb * 100)}</b><span class="delta delta--flat">${d > 0 ? '+' : d < 0 ? '−' : ''}${d1(Math.abs(d))} ${t('pp')}</span></span>`);
+      return cmpRow(i, t('es_' + id), a / sa, b / sb, mx, `<span class="cmp__v"><b>${pct(b / sb * 100)}</b><span class="delta delta--${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '+' : d < 0 ? '−' : ''}${d1(Math.abs(d))} ${t('pp')}</span></span>`);
     }).join('');
     $('#eaSrcNote').textContent = t('ea_src_note', { a: n(sa), b: n(sb) });
     seg($('#eaTabs'), Object.keys(EMI).map(k => [k, t('em_' + k)]), st.eaM, id => { if (id !== st.eaM) { st.eaM = id; renderEastDep(true); } });
@@ -1370,7 +1371,7 @@
   function renderEastDep(animate) {
     const i = EMI[st.eaM], host = $('#eaDep'), rows = EA.dep.slice().sort((a, b) => b[i + 1] - a[i + 1]), max = Math.max(...rows.map(d => Math.max(d[i], d[i + 1])));
     host.classList.remove('is-in');
-    host.innerHTML = rows.map((d, k) => cmpRow(k, lbl(window.DEPT, d[0]), d[i], d[i + 1], max, `<span class="cmp__v"><small>${n(d[i])}</small><b>${n(d[i + 1])}</b>${delta(d[i + 1], d[i], st.eaM === 'app' ? null : false)}</span>`)).join('');
+    host.innerHTML = rows.map((d, k) => cmpRow(k, lbl(window.DEPT, d[0]), d[i], d[i + 1], max, `<span class="cmp__v"><small>${n(d[i])}</small><b>${n(d[i + 1])}</b>${delta(d[i + 1], d[i], st.eaM === 'app' ? true : false)}</span>`)).join('');
     if (animate || host.closest('.is-in')) requestAnimationFrame(() => requestAnimationFrame(() => host.classList.add('is-in')));
   }
   const QS_IC = ['<rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 11l1.6 1.6L13 9.8M8.5 16.5h7"/>', '<path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/>', '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3M11 8v3.5M11 14h.01"/>', '<path d="M12 3 5 6v5.5c0 4.4 2.9 7.8 7 9.5 4.1-1.7 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.2 10"/>'];

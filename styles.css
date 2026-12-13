@@ -1510,3 +1510,23 @@ html.atlas-on, html.atlas-on body { overflow: hidden; }
 .atlas.is-zout .atlas__top, .atlas.is-zout .atlas__side, .atlas.is-zout .map--full > :not(.chart--map) { animation: zUiOut .22s var(--ease) both; }
 @keyframes zUi { from { opacity: 0; } }
 @keyframes zUiOut { to { opacity: 0; } }
+
+/* ============ Сравнение 2025 / 2026: у каждого года своя полоса и свой цвет ============ */
+.cmp:not(.cmp--plan) .cmp__t { height: 15px; }
+.cmp:not(.cmp--plan) .cmp__t::before { top: 6px; height: 9px; }
+.cmp:not(.cmp--plan) .cmp__t i:last-child { top: 6px; height: 9px; }
+.cmp:not(.cmp--plan) .cmp__t i:first-child { left: 0; right: 0; width: auto; height: 4px; margin-left: 0; border-radius: 99px; box-shadow: none; opacity: 1;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--y25) 40%, transparent), var(--y25)); transform: scaleX(0); transform-origin: left;
+  transition: transform .9s var(--ease); transition-delay: calc(var(--i) * 50ms + 120ms); }
+.cmp.is-in:not(.cmp--plan) .cmp__t i:first-child { opacity: 1; transform: scaleX(var(--a)); }
+.cmp--dep:not(.cmp--plan) .cmp__t, #eaSrc .cmp__t { height: 12px; }
+.cmp--dep .cmp__t::before, .cmp--dep .cmp__t i:last-child, #eaSrc .cmp__t::before, #eaSrc .cmp__t i:last-child { top: 5px; height: 7px; }
+.cmp--dep .cmp__t i:first-child, #eaSrc .cmp__t i:first-child { height: 3px; }
+#eaSrc .cmp__t { height: 15px; }
+#eaSrc .cmp__t::before, #eaSrc .cmp__t i:last-child { top: 6px; height: 9px; }
+#eaSrc .cmp__t i:first-child { height: 4px; }
+.ykeys:not(.ykeys--plan) i:not(.is-now) { width: 16px; height: 4px; border-radius: 99px; opacity: 1; background: var(--y25); }
+#east .delta--up { color: var(--good); background: rgba(79,209,154,.14); }
+#east .delta--down { color: var(--bad); background: rgba(242,131,111,.14); }
+/* кнопка «Свернуть» — той же высоты, что полоса вкладок, и на одной линии с ней */
+@media (min-width: 761px) { .atlas.is-full .atlas__x { min-height: 52px; padding: 0 20px; } .atlas.is-full .atlas__top { align-items: center; } }
