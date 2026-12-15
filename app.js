@@ -5,6 +5,9 @@
   const $ = (s, r = document) => root(r).querySelector(s);
   const $$ = (s, r = document) => [...root(r).querySelectorAll(s)];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // ?export=1 внутри скрытой рамки: страница для снимков слайдов — без анимаций, всё сразу на месте
+  const EXPORT = /[?&]export=1(&|$)/.test(location.search) && window.parent !== window;
+  if (EXPORT) document.documentElement.classList.add('is-export');
 
   /* ---------- Состояние ---------- */
   const st = {
@@ -355,6 +358,7 @@
   }
   function paintRegions() { if (charts.map) charts.map.setOption({ geo: { regions: regionsOpt() } }); }
   function tweenMap(fast) {
+    if (EXPORT) { Object.assign(shown, targetColors()); paintRegions(); return; }
     if (!lon) {   // середина каждого региона по долготе — для «волны» с запада на восток
       lon = {};
       for (const f of window.KZ_GEO.features) {
@@ -1408,7 +1412,7 @@
     const el = document.getElementById(id);
     if (echarts.getInstanceByDom(el)) return echarts.getInstanceByDom(el);   // уже создан
     const c = echarts.init(el, null, { renderer: 'canvas' });
-    c.setOption(optFn());
+    c.setOption(EXPORT ? { ...optFn(), animation: false } : optFn());
     new ResizeObserver(() => { if (c.getWidth() !== el.clientWidth || c.getHeight() !== el.clientHeight) c.resize(); }).observe(el);   // размер не менялся — не перерисовывать
     after && after(c);
     return c;
@@ -1430,8 +1434,57 @@
     }
   };
 
+
+  /* ---------- Режим снимка (рамка для PDF): всё в конечном виде ---------- */
+  // html2canvas плохо рисует внутренние тени-полоски (inset 3px 0 0 цвет): превращаем их в фон-полоску
+  function exportStripes() {
+    const split = v => { const out = []; let d = 0, cur = ''; for (const ch of v) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
+    document.querySelectorAll('main *').forEach(el => {
+      const cs = getComputedStyle(el), bs = cs.boxShadow;
+      if (!bs || bs === 'none' || bs.indexOf('inset') < 0) return;
+      const keep = [], imgs = [], sizes = [], pos = [];
+      for (const part of split(bs)) {
+        if (!/\binset\b/.test(part)) { keep.push(part); continue; }
+        const col = (part.match(/rgba?\([^)]*\)/) || [''])[0];
+        const n = part.replace(col, '').replace('inset', '').trim().split(/\s+/).map(parseFloat);
+        const [x, y, blur] = n;
+        if (!col || blur || (!x === !y)) continue;       // тонкие блики просто убираем
+        imgs.push(`linear-gradient(${col}, ${col})`);
+        if (x) { sizes.push(`${Math.abs(x)}px 100%`); pos.push(x > 0 ? 'left top' : 'right top'); }
+        else { sizes.push(`100% ${Math.abs(y)}px`); pos.push(y > 0 ? 'left top' : 'left bottom'); }
+      }
+      el.style.boxShadow = keep.length ? keep.join(', ') : 'none';
+      if (imgs.length && cs.backgroundImage === 'none') {
+        el.style.backgroundImage = imgs.join(', '); el.style.backgroundSize = sizes.join(', ');
+        el.style.backgroundPosition = pos.join(', '); el.style.backgroundRepeat = 'no-repeat';
+      }
+    });
+  }
+  function exportPrep() {
+    $$('.reveal, .kpis, .recips, .facts, .qsum, .risks, .ea__facts, .ea__year').forEach(el => {
+      el.classList.add('is-in');
+      $$('.frows, .bars, .cmp, .mcols', el).forEach(x => x.classList.add('is-in'));
+      if (el.matches('.risks, .acclist')) growBars(el);
+      $$('.tops, .acclist', el).forEach(growBars);
+    });
+    $$('[data-count]').forEach(c => { pending.delete(c); counted.delete(c); setCount(c, false); });
+    window.SB_READY = Promise.all([loadLib(), document.fonts ? document.fonts.ready : null]).then(() => {
+      ['payChart', 'accChart', 'growthChart', 'mapChart', 'wfChart', 'incmChart'].forEach(id => chartInits[id]());
+      return new Promise(r => setTimeout(r, 700));
+    }).then(() => {
+      // html2canvas рисует SVG отдельной картинкой без стилей страницы — переносим стили прямо в SVG
+      const P = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'fill-opacity', 'stroke-opacity', 'transform', 'transform-origin', 'transform-box'];
+      $$('svg').forEach(svg => [svg, ...svg.querySelectorAll('*')].forEach(n => {
+        const cs = getComputedStyle(n); P.forEach(k => { const v = cs.getPropertyValue(k); if (v) n.style.setProperty(k, v); });
+      }));
+      $$('[data-count]').forEach(c => setCount(c, false));
+      exportStripes();
+    });
+  }
+
   /* ---------- Появление при прокрутке ---------- */
   function observe() {
+    if (EXPORT) { exportPrep(); return; }
     const io = new IntersectionObserver(entries => {
       for (const e of entries) {
         if (!e.isIntersecting) continue;
@@ -1528,6 +1581,318 @@
     addEventListener('scroll', onScroll, { passive: true }); onScroll();
   }
 
+
+  /* ---------- Таблицы для Excel: лист на каждый раздел сайта ---------- */
+  function buildSheets() {
+    const M = PD.months, MS = Array.from({ length: M }, (_, m) => cap(mon(m)));
+    const plain = k => t(k).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const note = `${t('brand')} · ${D.period[st.lang]}` + (window.DEMO ? ' · ' + t('demo_note') : '');
+    const FMT = { t: 12, i: 3, d: 4, d2: 11, p: 5 }, TOT = { t: 8, i: 9, d: 13, d2: 13, p: 10 };
+    const cell = (v, f, tot) => v && typeof v === 'object' ? v : { v, s: tot ? TOT[f] : typeof v === 'string' && f !== 't' ? 12 : FMT[f] };
+    const sheet = (name, title, blocks, widths) => {
+      const rows = [[{ v: title, s: 1 }], [{ v: note, s: 7 }], []];
+      rows[0].ht = 26;
+      for (const b of blocks) {
+        if (b.title) rows.push([{ v: b.title, s: 6 }]);
+        if (b.note) rows.push([{ v: b.note, s: 7 }]);
+        const hr = b.head.map((h, i) => ({ v: h, s: b.fmt[i] === 't' ? 2 : 14 })); hr.ht = 34; rows.push(hr);
+        b.rows.forEach(r => rows.push(r.map((v, i) => cell(v, b.fmt[i]))));
+        if (b.total) rows.push(b.total.map((v, i) => i === 0 ? { v, s: 8 } : cell(v, b.fmt[i], true)));
+        rows.push([], []);
+      }
+      return { name, rows, widths };
+    };
+    const sum = a => a.reduce((x, v) => x + (typeof v === 'number' ? v : 0), 0);
+    const colTot = rows => rows[0].map((_, i) => i === 0 ? t('total') : sum(rows.map(r => r[i])));
+    const share = (a, b) => b ? a / b : '';
+    const out = [];
+
+    // 1. Обзор
+    const types = D.paymentTypes;
+    out.push(sheet(t('nav_overview'), plain('hero_title'), [{
+      title: t('xl_main'), head: [t('xl_ind'), t('xl_val')], fmt: ['t', 'i'],
+      rows: [
+        [cap(t('kpi_services')), D.services], [cap(t('kpi_appointments')), D.appointments], [t('xl_app_prev'), D.appointmentsPrev],
+        [cap(t('kpi_types')), types[types.length - 1][1]], [t('xl_ref_all'), D.refusals], [t('xl_ref_prev'), D.refusalsPrev],
+        [cap(t('kpi_gk')), D.refusalsByGK], [cap(t('r_total')), D.recipients.total]
+      ]
+    }], [60, 18]));
+
+    // 2. Выплаты по месяцам
+    const AS = k => lbl(window.ACC, k + '_s');
+    const accHead = [t('xl_month'), ...ACC_IDS.map(AS), t('total')], accFmt = ['t', ...ACC_IDS.map(() => 'i'), 'i'];
+    const byMonth = met => MS.map((nm, m) => [nm, ...ACC_IDS.map(k => accOk(k, m) ? accSum(k, m, met) : '—'), allSum(m, met)]);
+    const retRow = m => ACC_IDS.map(k => PD.acc[k].ret[m] ? PD.acc[k].ret[m][1] : '—');
+    const sumR = byMonth(1), cntR = byMonth(0), retR = MS.map((nm, m) => [nm, ...retRow(m), sum(retRow(m))]);
+    const RK = riskRows(LASTM);
+    out.push(sheet(t('nav_pay'), plain('pay_title'), [
+      { title: t('xl_pay_sum'), head: accHead, fmt: accFmt, rows: sumR, total: colTot(sumR) },
+      { title: t('xl_pay_cnt'), head: accHead, fmt: accFmt, rows: cntR },
+      { title: t('xl_pay_ret'), head: accHead, fmt: accFmt, rows: retR, total: colTot(retR) },
+      { title: `${t('story_h')} · ${cap(mon(LASTM))} 2026`, head: [t('xl_risk'), t('xl_sum_t'), t('col_share')], fmt: ['t', 'i', 'p'],
+        rows: RK.rows.map(r => [t('r_' + r.id), r.v, share(r.v, RK.tot)]), total: [t('total'), RK.tot, 1] },
+      { title: t('xl_accs'), head: [t('xl_code'), t('xl_acc'), t('xl_desc')], fmt: ['t', 't', 't'],
+        rows: ACC_IDS.map(k => [AS(k), lbl(window.ACC, k), lbl(window.ACC, k + '_f')]) }
+    ], [34, ...ACC_IDS.map(() => 21), 23]));
+
+    // 3. Виды выплат
+    const tyRows = idx => ACC_IDS.flatMap(k => (PD.acc[k].types.length
+      ? PD.acc[k].types.map(ty => [AS(k), typeName(ty[0]), ...MS.map((_, m) => ty[idx][m] || 0)])
+      : [[AS(k), lbl(window.ACC, k + '_f'), ...MS.map((_, m) => accOk(k, m) ? accSum(k, m, idx === 3 ? 1 : 0) : 0)]]))
+      .filter(r => sum(r.slice(2)) > 0);
+    const tyS = tyRows(3).map(r => [...r, sum(r.slice(2))]).sort((a, b) => a[0] === b[0] ? b[b.length - 1] - a[a.length - 1] : 0);
+    const tyC = tyRows(2);
+    out.push(sheet(t('xl_sh_types'), t('xl_sh_types'), [
+      { title: t('xl_types_sum'), head: [t('xl_acc'), t('col_type'), ...MS, t('total')], fmt: ['t', 't', ...MS.map(() => 'i'), 'i'], rows: tyS,
+        total: [t('total'), '', ...MS.map((_, m) => sum(tyS.map(r => r[m + 2]))), sum(tyS.map(r => r[r.length - 1]))] },
+      { title: t('xl_types_cnt'), head: [t('xl_acc'), t('col_type'), ...MS], fmt: ['t', 't', ...MS.map(() => 'i')], rows: tyC }
+    ], [10, 52, ...MS.map(() => 20), 23]));
+
+    // 4. Выплаты по регионам
+    const regOrder = CODES.map((c, i) => [regionName(c), i]).sort((a, b) => a[0].localeCompare(b[0], st.lang));
+    const regR = met => regOrder.map(([nm, i]) => [nm, ...MS.map((_, m) => regPay(i, m, met))]);
+    const rS = regR(1).map(r => [...r, sum(r.slice(1))]), rC = regR(0);
+    out.push(sheet(t('xl_sh_regpay'), t('xl_sh_regpay'), [
+      { title: t('xl_reg_sum'), head: [t('xl_region'), ...MS, t('total')], fmt: ['t', ...MS.map(() => 'i'), 'i'], rows: rS, total: colTot(rS) },
+      { title: t('xl_reg_cnt'), head: [t('xl_region'), ...MS], fmt: ['t', ...MS.map(() => 'i')], rows: rC, total: colTot(rC) }
+    ], [30, ...MS.map(() => 20), 23]));
+
+    // 5. Банки и памятные даты
+    const bkR = ACC_IDS.flatMap(k => PD.acc[k].banks.map(([nm, arr]) => [AS(k), bankName(nm), ...MS.map((_, m) => arr[m] || 0)]))
+      .filter(r => sum(r.slice(2)) > 0).map(r => [...r, sum(r.slice(2))]);
+    out.push(sheet(t('xl_sh_banks'), t('xl_sh_banks'), [
+      { title: t('xl_banks'), head: [t('xl_acc'), t('col_bank'), ...MS, t('total')], fmt: ['t', 't', ...MS.map(() => 'i'), 'i'], rows: bkR },
+      { title: t('hol_title'), head: [t('xl_date'), t('xl_event'), t('xl_pays'), t('xl_sum_t'), ...MS], fmt: ['t', 't', 'i', 'i', ...MS.map(() => 'i')],
+        rows: HOL.map(x => [window.HOLS[x.id].d[st.lang], window.HOLS[x.id].n[st.lang], x.c, x.s, ...MS.map((_, m) => x.sum[m] || 0)]),
+        total: [t('total'), '', sum(HOL.map(x => x.c)), sum(HOL.map(x => x.s)), ...MS.map((_, m) => sum(HOL.map(x => x.sum[m])))] }
+    ], [16, 44, ...MS.map(() => 20), 23]));
+
+    // 6. Потоки
+    out.push(sheet(t('nav_flows'), plain('flows_title'), [
+      ...D.flows.map(f => ({ title: t('flow_' + f.id), head: [t('xl_dir'), t('xl_sum_bln'), t('xl_people_th'), t('xl_who'), t('col_share')], fmt: ['t', 'd', 'd', 't', 'p'],
+        rows: f.items.map(it => [t('f_' + it.id), it.sum, it.people, t('u_' + it.unit), share(it.sum, f.total)]),
+        total: [t('total'), f.total, f.people, '', 1] })),
+      { title: t('xl_types_years'), head: [t('xl_year'), t('xl_types_n')], fmt: ['t', 'i'], rows: types.map(([y, v]) => [String(y), v]) }
+    ], [44, 18, 18, 34, 12]));
+
+    // 7. Филиалы
+    const brR = [...B].sort((a, b) => regionName(a.code).localeCompare(regionName(b.code), st.lang)).map(b =>
+      [regionName(b.code), b.app, b.appPrev, b.app / b.appPrev - 1, b.ref, b.refPrev, b.ref / b.app, b.back, b.front, b.ret, b.retPrev]);
+    const bt = colTot(brR); bt[3] = sum(B.map(b => b.app)) / sum(B.map(b => b.appPrev)) - 1; bt[6] = bt[4] / bt[1];
+    out.push(sheet(t('nav_regions'), plain('reg_title'), [{
+      title: `${t('col_branch')} · ${D.period[st.lang]}`,
+      head: [t('col_branch'), `${t('col_appointments')} 2026`, `${t('col_appointments')} 2025`, t('col_growth'), `${t('col_refusals')} 2026`, `${t('col_refusals')} 2025`, t('col_rate'),
+        `${t('col_returns')}: ${t('back')}`, `${t('col_returns')}: ${t('front')}`, `${t('col_returns')} 2026`, `${t('col_returns')} 2025`],
+      fmt: ['t', 'i', 'i', 'p', 'i', 'i', 'p', 'i', 'i', 'i', 'i'], rows: brR, total: bt
+    }], [26, 16, 16, 12, 14, 14, 12, 16, 16, 16, 16]));
+
+    // 8. Финансы
+    const F = FIN, plR = (a, key) => a.map(([k, pl, fa]) => [t(key + k), pl, fa, share(fa, pl)]);
+    const plT = a => [t('total'), sum(a.map(x => x[1])), sum(a.map(x => x[2])), share(sum(a.map(x => x[2])), sum(a.map(x => x[1])))];
+    const planHead = [t('xl_src'), t('xl_plan_t'), t('xl_fact_t'), t('xl_exec')];
+    const src = { msp: F.inc.msp, moh: F.inc.moh, mio: F.inc.asp.map((v, q) => v + F.inc.sp[q] + F.inc.uip[q]), enpf: F.inc.enpf };
+    const incR = Array.from({ length: F.months }, (_, m) => [MS[m] || cap(mon(m)), ...Object.values(src).map(v => v[m]), sum(Object.values(src).map(v => v[m]))]);
+    const mb = F.mio.banks.filter(b => b[1] > 0);
+    out.push(sheet(t('nav_fin'), plain('fin_title'), [
+      { title: cap(t('fin_gross')), head: planHead, fmt: ['t', 'i', 'i', 'p'], rows: plR(F.gross, 'inc_'), total: plT(F.gross) },
+      { title: t('cost_title'), head: [t('xl_item'), t('xl_plan_t'), t('xl_fact_t'), t('xl_exec')], fmt: ['t', 'i', 'i', 'p'], rows: plR(F.cost, 'cost_'), total: plT(F.cost) },
+      { title: t('net_title'), head: planHead, fmt: ['t', 'i', 'i', 'p'], rows: plR(F.net, 'inc_'), total: plT(F.net) },
+      { title: t('incm_title') + ', ₸', head: [t('xl_month'), ...Object.keys(src).map(k => t('inc_' + k)), t('total')], fmt: ['t', 'i', 'i', 'i', 'i', 'i'], rows: incR, total: colTot(incR) },
+      { title: t('mio_title'), head: [t('xl_kind'), t('xl_pays'), t('xl_sum_t'), t('col_share')], fmt: ['t', 'i', 'i', 'p'],
+        rows: F.mio.kinds.map(([k, c, v]) => [t('mk_' + k), c, v, share(v, sum(F.mio.kinds.map(x => x[2])))]),
+        total: [t('total'), sum(F.mio.kinds.map(x => x[1])), sum(F.mio.kinds.map(x => x[2])), 1] },
+      { title: `${t('mio_title')}: ${t('xl_by_banks')}`, head: [t('col_bank'), t('xl_pays'), t('xl_sum_t'), t('xl_fee_t'), t('xl_con')], fmt: ['t', 'i', 'i', 'i', 'i'],
+        rows: mb.map(([nm, c, v, f, k]) => [bankName(nm), c, v, f, k || '—']), total: [t('total'), sum(mb.map(b => b[1])), sum(mb.map(b => b[2])), sum(mb.map(b => b[3])), sum(mb.map(b => b[4]))] },
+      { title: t('mio_ways'), head: [t('xl_way'), t('xl_pays'), t('col_share')], fmt: ['t', 'i', 'p'],
+        rows: F.mio.ways.map(([k, c]) => [t('mw_' + k), c, share(c, sum(F.mio.ways.map(x => x[1])))]), total: [t('total'), sum(F.mio.ways.map(x => x[1])), 1] }
+    ], [46, 20, 20, 20, 20, 20]));
+
+    // 9. Комиссии банкам, экономия, доходы за услуги
+    const FE = window.FEES, I = window.INCOME, hs = sum(FE.home.map(h => h[1]));
+    const svR = PD.econ.map((r, m) => [cap(mon(m)), r[1]]);
+    out.push(sheet(t('xl_sh_fees'), t('fee_title'), [
+      { title: t('fee_title'), head: [t('col_bank'), t('xl_pays'), t('xl_fee_t')], fmt: ['t', 'i', 'i'],
+        rows: FE.banks.map(([nm, c, v]) => [bankName(nm), c, v || 0]), total: [t('total'), FE.cnt, FE.sum] },
+      { title: t('fee_ways'), head: [t('xl_way'), t('xl_pays'), t('xl_tariff')], fmt: ['t', 'i', 'd2'], rows: FE.ways.map(([id, c, tr]) => [t('way_' + id), c, tr]) },
+      { title: t('home_title', { n: n(hs) }), head: [t('xl_where'), t('xl_pays'), t('col_share')], fmt: ['t', 'i', 'p'],
+        rows: FE.home.map(([id, c]) => [t('home_' + id), c, share(c, hs)]), total: [t('total'), hs, 1] },
+      { title: t('save_title'), head: [t('xl_ind'), t('xl_val')], fmt: ['t', 'i'], rows: [[t('mg_out'), FE.merge[0]], [t('mg_pay'), FE.merge[1]]] },
+      { title: t('xl_save_m'), head: [t('xl_month'), t('xl_sum_t')], fmt: ['t', 'i'], rows: svR, total: colTot(svR) },
+      { title: t('inc_title'), head: planHead, fmt: ['t', 'i', 'i', 'p'], rows: I.src.map(([id, v, pl]) => [t('inc_' + id), pl, v, share(v, pl)]),
+        total: [t('total'), I.plan, I.fact, share(I.fact, I.plan)] }
+    ], [44, 20, 20, 14]));
+
+    // 10. Назначения
+    const hid = t('xl_hidden');
+    const nzR = LIFE.flatMap(([id, , ids]) => NZ.filter(x => ids.includes(x.id)).sort((a, b) => b.v - a.v)
+      .map(x => [t('lf_' + id), nzName(x.id), t(x.src === 'rb' ? 'nz_rb' : 'nz_gfss'), x.v]));
+    const nzRegR = NZ.slice().sort((a, b) => b.v - a.v).map(x => [nzName(x.id), ...regOrder.map(([, i]) => x.regs[i] < 0 ? hid : x.regs[i])]);
+    out.push(sheet(t('nav_assign'), plain('nz_title'), [
+      { title: `${t('xl_nz_types')} · ${t('xl_nz_period')}`, head: [t('xl_stage'), t('xl_nz_type'), t('xl_src'), t('xl_nz_n')], fmt: ['t', 't', 't', 'i'], rows: nzR,
+        total: [t('total'), '', '', nzTot] },
+      { title: t('nz_regs'), note: t('lf_hidden'), head: [t('xl_nz_type'), ...regOrder.map(r => r[0])], fmt: ['t', ...regOrder.map(() => 'i')], rows: nzRegR }
+    ], [34, 46, ...regOrder.map(() => 15)]));
+
+    // 11. Каналы
+    const chT = chTotal();
+    out.push(sheet(t('nav_channels'), t('ch_title'), [
+      { title: t('ch_title'), head: [t('xl_channel'), t('xl_services'), t('col_share')], fmt: ['t', 'i', 'p'],
+        rows: D.channels.map(c => [t('ch_' + c.id), c.value, share(c.value, chT)]), total: [t('total'), chT, 1] },
+      { title: t('xl_ch_items'), head: [t('xl_channel'), t('col_type'), t('xl_qty')], fmt: ['t', 't', 'i'],
+        rows: D.channels.flatMap(c => c.items.map(([id, v]) => [t('ch_' + c.id), lbl(PAY, id), v])) }
+    ], [36, 52, 16]));
+
+    // 12. ВКО
+    const S = i => sum(EA.dep.map(d => d[i])), sa = sum(EA.src.map(x => x[1])), sb = sum(EA.src.map(x => x[2]));
+    const depR = EA.dep.map(d => [lbl(window.DEPT, d[0]), d[1], d[2], d[3], d[4], d[5], d[6]]);
+    out.push(sheet(t('nav_east'), plain('ea_title'), [
+      { title: t('xl_main'), head: [t('xl_ind'), t('xl_val')], fmt: ['t', 'i'],
+        rows: [['ea_pop_n', EA.pop], ['ea_pens', EA.pens], ['ea_ben', EA.ben], ['ea_staff', EA.staff], ['ea_depts', EA.depts], ['ea_rural', EA.rural], ['ea_vill', EA.villages]].map(([k, v]) => [cap(t(k)), v]) },
+      { title: t('ea_src'), head: [t('xl_src'), '2025', '2026', `${t('col_share')} 2025`, `${t('col_share')} 2026`], fmt: ['t', 'i', 'i', 'p', 'p'],
+        rows: EA.src.map(([id, a, b]) => [t('es_' + id), a, b, share(a, sa), share(b, sb)]), total: [t('total'), sa, sb, 1, 1] },
+      { title: t('ea_dep'), head: [t('xl_dept'), `${t('em_app')} 2025`, `${t('em_app')} 2026`, `${t('em_ref')} 2025`, `${t('em_ref')} 2026`, `${t('em_gg')} 2025`, `${t('em_gg')} 2026`],
+        fmt: ['t', 'i', 'i', 'i', 'i', 'i', 'i'], rows: depR, total: colTot(depR) },
+      { title: t('xl_year_cmp'), head: [t('xl_ind'), '2025', '2026'], fmt: ['t', 'i', 'i'],
+        rows: [[cap(t('ey_ref')), S(3), S(4)], [cap(t('ey_gg')), S(5), S(6)], [cap(t('ey_train')), ...EA.train], [cap(t('ey_exec')), ...EA.exec]] },
+      { title: t('ov_title'), head: [t('xl_ind'), t('xl_sum_t')], fmt: ['t', 'i'],
+        rows: [[t('xl_over'), EA.over.sum], [t('ov_back'), EA.over.back], [t('ov_left'), EA.over.sum - EA.over.back]] },
+      { title: t('fl_title'), head: [t('xl_ind'), t('xl_val')], fmt: ['t', 'i'], rows: [[cap(t('fl_25')), EA.files[0]], [cap(t('fl_26')), EA.files[1]]] }
+    ], [46, 18, 18, 18, 18, 18, 18]));
+
+    // 13. Качество
+    const rsR = id => D.reasons[id].map(([k, v]) => [lbl(REASONS, k), v]);
+    out.push(sheet(t('nav_quality'), t('q_title'), [
+      { title: t('q_front_tab'), head: [t('xl_reason'), t('xl_cases')], fmt: ['t', 'i'], rows: rsR('front'), total: colTot(rsR('front')) },
+      { title: t('q_back_tab'), head: [t('xl_reason'), t('xl_cases')], fmt: ['t', 'i'], rows: rsR('back'), total: colTot(rsR('back')) },
+      { title: t('more_title'), head: [t('xl_ind'), t('xl_val')], fmt: ['t', 'i'], rows: [
+        [`${cap(t('m_recalc'))}, ${t('mln')}`, { v: D.recalcMillions, s: 4 }],
+        [cap(t('m_opv')), D.opvReturn.opv + D.opvReturn.so], [t('m_opv_split', { a: n(D.opvReturn.opv), b: n(D.opvReturn.so) }), ''],
+        [cap(t('m_letters')), D.letters.in + D.letters.out], [t('m_letters_split', { a: n(D.letters.in), b: n(D.letters.out) }), ''],
+        [cap(t('m_eotinish')), D.eotinish]] }
+    ], [70, 16]));
+
+    // 14. Получатели и ОСМС
+    const rc = D.recipients, ov = Object.fromEntries(D.osms);
+    const osR = OSMS_GROUPS.flatMap(([g, , ids]) => ids.filter(id => id in ov).map(id => [t('og_' + g), t('o_' + id), ov[id]]));
+    out.push(sheet(t('nav_osms'), t('osms_title'), [
+      { title: t('rc_title'), head: [t('xl_cat'), t('xl_ppl'), t('col_share')], fmt: ['t', 'i', 'p'],
+        rows: [['r_total', rc.total], ['r_pensioners', rc.pensioners], ['r_social', rc.social], ['r_gsp', rc.gsp]].map(([k, v]) => [cap(t(k)), v, share(v, rc.total)]) },
+      { title: t('osms_sub'), note: t('osms_explain', { p: D.osmsPeriod }), head: [t('xl_group'), t('xl_cat'), t('xl_ppl')], fmt: ['t', 't', 'i'], rows: osR, total: [t('total'), '', sum(osR.map(r => r[2]))] }
+    ], [40, 52, 16]));
+
+    // 15. Штат
+    const SF = FIN.staff, GK = ['org_g0', 'org_g1', 'org_g2', 'org_g2'];
+    const stR = SF.deps.slice().sort((a, b) => a[2] - b[2] || b[1] - a[1]).map(([k, v, g]) => [t('dp_' + k), t(GK[g]), v]);
+    out.push(sheet(t('nav_staff'), plain('staff_title'), [
+      { title: cap(t('org_units')), head: [t('xl_unit'), t('xl_sub'), t('xl_units')], fmt: ['t', 't', 'i'],
+        rows: [[t('org_dir'), t('org_lead', { n: SF.lead }), SF.lead], ...stR], total: [t('total'), '', SF.total] }
+    ], [52, 46, 16]));
+    return out;
+  }
+
+  /* ---------- Кнопка «Скачать»: меню, PDF-презентация, Excel ---------- */
+  let sbxPromise;
+  const loadSBX = () => sbxPromise || (sbxPromise = loadScript('export.js?v=5').catch(e => { sbxPromise = null; throw e; }));
+  const fileBase = () => `${plainT('dl_file')} · ${D.period[st.lang]}`.replace(/[\\/:*?"<>|]/g, ' ');
+  const plainT = k => t(k).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  }
+  let toastT = 0;
+  function toast(msg) {
+    const el = $('#toast'); el.textContent = msg; el.classList.add('is-on');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('is-on'), 3200);
+  }
+  function bindDownload() {
+    const box = $('#dl'), btn = $('#dlBtn'), menu = $('#dlMenu');
+    let open = false;
+    const set = v => {
+      open = v; btn.setAttribute('aria-expanded', String(v)); box.classList.toggle('is-open', v);
+      if (v) { menu.style.top = innerWidth <= 760 ? Math.round(btn.getBoundingClientRect().bottom + 10) + 'px' : ''; menu.hidden = false; loadSBX().catch(() => {}); requestAnimationFrame(() => menu.classList.add('is-in')); }
+      else { menu.classList.remove('is-in'); setTimeout(() => { if (!open) menu.hidden = true; }, 200); }
+    };
+    btn.addEventListener('click', () => { set(!open); if (open) setTimeout(() => $('.dl__item', menu).focus({ preventScroll: true }), 30); });
+    document.addEventListener('click', e => { if (open && !e.target.closest('#dl')) set(false); });
+    box.addEventListener('keydown', e => {
+      const items = $$('.dl__item', menu), i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape' && open) { set(false); btn.focus(); }
+      else if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+    });
+    $('#dlXlsx').addEventListener('click', async () => {
+      set(false);
+      try {
+        await loadSBX();
+        saveBlob(window.SBX.xlsx(buildSheets()), fileBase() + '.xlsx');
+        toast(t('dl_xl_done'));
+      } catch (e) { toast(t('dl_xl_err')); }
+    });
+    $('#dlPdf').addEventListener('click', () => { set(false); makeDeck(); });
+  }
+
+  let deckBlob = null;
+  async function makeDeck() {
+    const ov = $('#dlOv'), bar = $('#dlOvBar'), sub = $('#dlOvS'), ttl = $('#dlOvT');
+    const ctl = { aborted: false };
+    let fr = null;
+    const state = s => { ov.dataset.state = s; };
+    const prog = p => { bar.style.transform = `scaleX(${Math.max(.02, Math.min(1, p))})`; };
+    const close = () => {
+      ov.classList.remove('is-on'); document.documentElement.classList.remove('dl-on');
+      setTimeout(() => { if (!ov.classList.contains('is-on')) ov.hidden = true; }, 350);
+      $('#dlBtn').focus({ preventScroll: true });
+    };
+    const cleanup = () => { if (fr && fr.parentNode) fr.parentNode.removeChild(fr); fr = null; };
+    $('#dlOvX').onclick = () => { if (ov.dataset.state === 'work') { ctl.aborted = true; cleanup(); } close(); };
+    $('#dlOvAgain').onclick = () => { if (deckBlob) saveBlob(deckBlob, fileBase() + '.pdf'); };
+    ttl.textContent = t('dl_work'); sub.textContent = t('dl_step_load'); state('work'); prog(0);
+    $('#dlOvX').textContent = t('dl_cancel');
+    ov.hidden = false; document.documentElement.classList.add('dl-on');
+    requestAnimationFrame(() => ov.classList.add('is-on'));
+    setTimeout(() => $('#dlOvX').focus({ preventScroll: true }), 60);
+    try {
+      await loadSBX();
+      fr = document.createElement('iframe');
+      fr.className = 'dl-frame'; fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1; fr.title = 'export';
+      fr.src = location.pathname + '?export=1';
+      const loaded = new Promise((ok, fail) => { fr.onload = ok; fr.onerror = fail; setTimeout(() => fail(new Error('timeout')), 45000); });
+      document.body.appendChild(fr);
+      await loaded; if (ctl.aborted) return;
+      const W = fr.contentWindow;
+      await W.SB_READY; if (ctl.aborted) return;
+      prog(.08);
+      await new Promise((ok, fail) => { const sc = W.document.createElement('script'); sc.src = 'vendor/html2canvas.min.js?v=2'; sc.onload = ok; sc.onerror = fail; W.document.head.appendChild(sc); });
+      if (ctl.aborted) return;
+      const logo = $('.brand__mark img');
+      const title = t('hero_title').split(/<br\s*\/?>/i).map(x => x.replace(/<[^>]+>/g, '').trim());
+      // в казахском браузеры часто не знают названий месяцев («2026 M12 15»), поэтому пишем сами
+      const now = new Date(), KKM = ['қаңтар', 'ақпан', 'наурыз', 'сәуір', 'мамыр', 'маусым', 'шілде', 'тамыз', 'қыркүйек', 'қазан', 'қараша', 'желтоқсан'];
+      const today = st.lang === 'kk' ? `${now.getFullYear()} жылғы ${now.getDate()} ${KKM[now.getMonth()]}`
+        : new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+      const secName = sec => sec.id === 'overview' ? t('nav_overview') : ((sec.querySelector('.sec__head h2') || {}).innerText || '').replace(/\s+/g, ' ').trim();
+      const navLabel = sec => { const a = $(`.nav a[href="#${sec.id}"]`); return a ? a.textContent.trim() : secName(sec); };
+      const blob = await window.SBX.deck({
+        win: W, ctl, logo: logo && logo.complete ? logo : null,
+        brand: t('brand'), title, kicker: `${t('hero_kicker')} · ${D.period[st.lang]}`, lead: t('hero_lead'),
+        made: t('dk_made', { d: today }), demo: window.DEMO ? t('demo_note') : '',
+        foot: `${plainT('hero_title')} · ${D.period[st.lang]}`, tocLabel: t('dk_toc'), srcLabel: t('dk_src'),
+        sources: [...W.document.querySelectorAll('.foot p')].map(p => p.textContent.trim()).filter(Boolean),
+        docTitle: `${plainT('hero_title')} · ${D.period[st.lang]}`,
+        secName, secLabel: navLabel,
+        onProgress: (i, nAll, name) => { prog(.08 + .88 * i / nAll); sub.textContent = name ? t('dl_step_sec', { i: i + 1, n: nAll, s: name }) : t('dl_step_pdf'); }
+      });
+      if (ctl.aborted) return;
+      deckBlob = blob; prog(1);
+      saveBlob(blob, fileBase() + '.pdf');
+      ttl.textContent = t('dl_done'); sub.textContent = t('dl_done_s', { s: (blob.size / 1048576).toFixed(1).replace('.', ',') });
+      $('#dlOvX').textContent = t('dl_close'); state('done');
+    } catch (e) {
+      if (ctl.aborted) return;
+      ttl.textContent = t('dl_err'); sub.textContent = t('dl_err_s'); $('#dlOvX').textContent = t('dl_close'); state('err');
+    } finally { cleanup(); }
+  }
+
   /* ---------- Язык ---------- */
   function renderAll() {
     applyI18n();
@@ -1563,6 +1928,7 @@
   buildDossier();
   renderAll();
   bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz(); bindPicker(); bindRisks(); bindAtlas();
+  if (!EXPORT) bindDownload();
   // если стоит экран входа — анимации появления запускаем только после ввода кода
   (window.SB_GATE || Promise.resolve()).then(observe);
   // библиотеку графиков грузим после показа страницы, чтобы первый экран открывался мгновенно
