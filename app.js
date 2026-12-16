@@ -413,7 +413,7 @@
     $('#dsHead').innerHTML = `<div class="ds__title"><span class="ds__kicker">${t(code ? 'ds_region' : 'ds_country')}</span><h3>${esc(code ? fullName(code) : t('ds_all'))}</h3></div>` +
       (code ? `<div class="ds__chips"><span class="ds__chip">${t('ds_rank', { r: rank, n: B.length })}</span><span class="ds__chip">${t('ds_share', { p: pct(d.app / all.app * 100) })}</span>
         <span class="ds__nav"><button type="button" class="ds__arr" data-d="-1" aria-label="${t('ds_prev')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><button type="button" class="ds__arr" data-d="1" aria-label="${t('ds_next')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></span>
-        <button type="button" class="more more--sm ds__reset">${t('ds_reset')}</button></div>` : `<p class="ds__hint">${t('ds_hint')}</p>`);
+        <button type="button" class="more more--sm ds__go">${t('ds_go')}</button><button type="button" class="more more--sm ds__reset">${t('ds_reset')}</button></div>` : `<p class="ds__hint">${t('ds_hint')}</p>`);
     const stat = (v, l, x, c) => `<div class="dstat"${c ? ` style="--c:${c}"` : ''}><b>${v}</b><span>${l}</span>${x ? `<div class="dstat__x">${x}</div>` : ''}</div>`;
     $('#dsStats').innerHTML = [
       stat(n(d.app), t('m_appointments'), delta(d.app, d.appPrev) + ' ' + t('vs25s'), COL.accent),
@@ -440,6 +440,13 @@
       <div class="ds__split"><span>${t('ds_split')}</span><div class="rcard__split-bar">${d.ret ? `<i style="width:${d.back / d.ret * 100}%;background:${COL.violet}"></i><i style="width:${d.front / d.ret * 100}%;background:${COL.sky}"></i>` : ''}</div>
         <div class="rcard__keys"><span style="--c:${COL.violet}">${t('back')} ${n(d.back)}</span><span style="--c:${COL.sky}">${t('front')} ${n(d.front)}</span></div></div>`;
     const r = $('.ds__reset', el); if (r) r.onclick = () => selectRegion(null);
+    const go = $('.ds__go', el); if (go) go.onclick = () => {
+      rgSelect(code); const s = $('#branch'); if (!s) return;
+      const jump = () => smoothScrollTo(() => secTop(s), 1200);
+      if (!isFull()) return jump();
+      closeAtlas(); const t0 = Date.now();   // сначала свернуть карту на весь экран, потом листать
+      (function wait() { if (!isFull() || Date.now() - t0 > 2000) setTimeout(jump, 80); else setTimeout(wait, 50); })();
+    };
     if (el.classList.contains('is-in')) { showBars(el); $$('.cmp', el).forEach(x => requestAnimationFrame(() => requestAnimationFrame(() => x.classList.add('is-in')))); }
     if (charts.ds) charts.ds.setOption(dsOption(), { replaceMerge: ['series'] });
     if (swap) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
@@ -1421,6 +1428,91 @@
     host.innerHTML = rows.map((d, k) => cmpRow(k, lbl(window.DEPT, d[0]), d[i], d[i + 1], max, `<span class="cmp__v"><small>${n(d[i])}</small><b>${n(d[i + 1])}</b>${delta(d[i + 1], d[i], st.eaM === 'app' ? true : false)}</span>`)).join('');
     if (animate || host.closest('.is-in')) requestAnimationFrame(() => requestAnimationFrame(() => host.classList.add('is-in')));
   }
+
+  /* ---------- Каждый филиал вблизи: любой из 20, 2026 к 2025. У ВКО — ещё блоки по презентации филиала ---------- */
+  const RG_DETAIL = 'KZ63', RG_MET = ['appointments', 'growth', 'refusal_rate', 'returns'];
+  st.rg = byCode[localStorage.getItem('sb_reg')] ? localStorage.getItem('sb_reg') : RG_DETAIL; st.rgM = 'appointments'; st.rgMon = LASTM;
+  const rgLabel = c => fullName(c).replace(/^Г\. /, 'г. ');
+  const rgKey = c => regionName(c).replace(/^г\.\s*/, '');
+  const rgOrder = () => [...CODES].sort((a, b) => rgKey(a).localeCompare(rgKey(b), st.lang));
+  const monSpan = last => `${mon(0, 'short')}–${mon(last, 'short')} 2026`;
+  const dpp = (v, a) => { const d = v - a; return `<span class="delta delta--${d > 0 ? 'down' : d < 0 ? 'up' : 'flat'}">${d > 0 ? '↑' : d < 0 ? '↓' : '→'} ${d1(Math.abs(d))} ${t('pp')}</span>`; };
+  function renderRegion() {
+    if (!has('#rgBody')) return;
+    const c = st.rg, b = byCode[c], i = RIDX[c], all = dsData(null), body = $('#rgBody');
+    const live = body.classList.contains('is-in') && !EXPORT;
+    if (live) body.classList.remove('is-in');
+    $('#rgName').textContent = rgLabel(c);
+    $('#rgBtn').setAttribute('aria-label', t('rg_pick') + ': ' + rgLabel(c));
+    $$('#rgBar .ds__arr').forEach(x => x.setAttribute('aria-label', t(x.dataset.d < 0 ? 'ds_prev' : 'ds_next')));
+    $('#rgList').innerHTML = rgOrder().map(k => `<button type="button" class="rg__opt" data-code="${k}" aria-pressed="${k === c}">${esc(rgLabel(k))}</button>`).join('');
+    const rank = [...B].sort((x, y) => y.app - x.app).findIndex(x => x.code === c) + 1;
+    $('#rgChips').innerHTML = $('#rgChips2').innerHTML = `<span class="ds__chip">${t('ds_rank', { r: rank, n: B.length })}</span><span class="ds__chip">${t('ds_share', { p: pct(b.app / all.app * 100) })}</span>`;
+    // 9 месяцев: 2026 к 2025
+    const Y = [['m_appointments', b.appPrev, b.app, COL.accent, true, n], ['m_refusals', b.refPrev, b.ref, COL.gold, false, n],
+      ['m_refusal_rate', b.refPrev / b.appPrev * 100, b.rate, COL.coral, 'pp', v => pct(v)], ['m_returns', b.retPrev, b.ret, COL.violet, false, n]];
+    $('#rgYear').innerHTML = Y.map(([k, a, v, col, good, f], q) => { const mx = Math.max(a, v) || 1;
+      return `<div class="yc" style="--i:${q};--c:${col};--c0:var(--y25);--a:${Math.max(a / mx, .02)};--b:${Math.max(v / mx, .02)}"><div class="yc__t"><b>${f(v)}</b>${good === 'pp' ? dpp(v, a) : delta(v, a, good)}<span>${t(k)}</span></div>
+        <div class="yc__v" aria-hidden="true"><span><em>${f(a)}</em><i></i><small>2025</small></span><span><em>${f(v)}</em><i></i><small>2026</small></span></div></div>`; }).join('');
+    // выплаты по месяцам
+    const ms = Array.from({ length: PD.months }, (_, m) => regPay(i, m)), mm = Math.max(...ms) || 1, tot = ms.reduce((s, v) => s + v, 0);
+    let totAll = 0; for (let m = 0; m < PD.months; m++) CODES.forEach((_, j) => { totAll += regPay(j, m); });
+    $('#rgPay').innerHTML = `<div class="panel__head"><h3>${t('rg_pay')}</h3><span>${t('rg_pay_note', { per: monSpan(LASTM), s: tgs(tot), p: pct(tot / totAll * 100) })}</span></div>
+      <p class="rg__read" id="rgRead" aria-live="polite"></p>
+      <div class="rg__cols" id="rgCols" role="group" aria-label="${t('rg_pay')}">${ms.map((v, m) => `<button type="button" data-m="${m}" aria-pressed="${m === st.rgMon}" style="--h:${Math.max(v / mm, .02)};--i:${m}" aria-label="${cap(mon(m))}: ${tgs(v)}"><span class="rg__col"><i></i></span><span class="rg__cm">${mon(m, 'short')}</span></button>`).join('')}</div>`;
+    rgRead(st.rgMon);
+    // новые назначения по этапам жизни
+    const nz = LIFE.map(([id, col, ids]) => [id, col, NZ.filter(x => ids.includes(x.id)).reduce((s, x) => s + Math.max(x.regs[i], 0), 0)]).filter(x => x[2] > 0).sort((x, y) => y[2] - x[2]);
+    const nt = nz.reduce((s, x) => s + x[2], 0) || 1;
+    $('#rgNz').innerHTML = `<div class="panel__head"><h3>${t('rg_nz')}</h3><span>${t('rg_nz_note', { per: monSpan(window.NAZ.months - 1), n: n(nt) })}</span></div>
+      <ol class="bars">${nz.map(([id, col, v], q) => `<li class="bar-row bar-row--dot" style="--i:${q};--c:${col}"><span class="bar-row__name">${t('lf_' + id)}</span><span class="bar-row__v"><small>${n(v)}</small>${pct(v / nt * 100)}</span><span class="bar-row__track"><i style="--w:${Math.max(v / nz[0][2], .012)}"></i></span></li>`).join('')}</ol>`;
+    // по счетам за год
+    const acc = ACC_IDS.map(k => { let v = 0; for (let m = 0; m < PD.months; m++) v += regAcc([i], k, m); return [k, v]; }).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
+    $('#rgAcc').innerHTML = `<div class="panel__head"><h3>${t('rg_acc')}</h3><span>${monSpan(LASTM)}</span></div>
+      <ol class="bars">${acc.map(([k, v], q) => `<li class="bar-row bar-row--dot" style="--i:${q};--c:${ACC_COL[k]}"><span class="bar-row__name">${esc(lbl(window.ACC, k + '_s'))}</span><span class="bar-row__v"><small>${tgs(v)}</small>${pct(v / (tot || 1) * 100)}</span><span class="bar-row__track"><i style="--w:${Math.max(v / acc[0][1], .012)}"></i></span></li>`).join('')}</ol>`;
+    renderRank();
+    $('#rgMore').hidden = c !== RG_DETAIL;
+    $('#rgNone').hidden = c === RG_DETAIL;
+    $('#rgNone').innerHTML = `<p>${t('rg_none')}</p><button type="button" class="more more--sm" data-code="${RG_DETAIL}">${t('rg_none_btn')}</button>`;
+    if (live) requestAnimationFrame(() => requestAnimationFrame(() => body.classList.add('is-in')));
+  }
+  function renderRank() {
+    const M = METRICS[st.rgM], rows = [...B].sort((x, y) => M.val(y) - M.val(x)), mx = Math.max(...B.map(x => Math.abs(M.val(x)))) || 1;
+    $('#rgRank').innerHTML = `<div class="panel__head"><h3>${t('rg_rank')}</h3><span>${t('rg_rank_note')}</span></div>
+      <div class="seg seg--sm" role="tablist" id="rgTabs"></div>
+      <ol class="rg__rows">${rows.map((x, q) => { const v = M.val(x); return `<li style="--i:${q}"><button type="button" class="rg__row${v < 0 ? ' is-neg' : ''}" data-code="${x.code}" aria-pressed="${x.code === st.rg}" style="--w:${Math.max(Math.abs(v) / mx, .012)}"><span class="rg__pos">${q + 1}</span><span class="rg__rn">${esc(regionName(x.code))}</span><span class="rg__rv">${M.fmt(v)}</span><span class="rg__rt"><i></i></span></button></li>`; }).join('')}</ol>`;
+    seg($('#rgTabs'), RG_MET.map(k => [k, t('m_' + k)]), st.rgM, id => { if (id !== st.rgM) { st.rgM = id; renderRank(); } });
+  }
+  function rgRead(m) {
+    const i = RIDX[st.rg];
+    $('#rgRead').innerHTML = `<b>${tgs(regPay(i, m))}</b><span>${cap(mon(m))} 2026 · ${t('rg_cnt', { v: cnts(regPay(i, m, 0)) })}</span>`;
+  }
+  function rgSelect(code) {
+    if (!byCode[code] || code === st.rg) return;
+    st.rg = code; localStorage.setItem('sb_reg', code);
+    renderRegion();
+  }
+  function rgList(open) {
+    const list = $('#rgList'), btn = $('#rgBtn');
+    if (open === !list.hidden) return;
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) { list.hidden = false; requestAnimationFrame(() => list.classList.add('is-open')); const cur = $('[aria-pressed="true"]', list); if (cur) cur.focus({ preventScroll: true }); }
+    else { list.classList.remove('is-open'); list.hidden = true; }
+  }
+  function bindRegion() {
+    if (!has('#rgBody')) return;
+    $('#rgBtn').addEventListener('click', () => rgList($('#rgList').hidden));
+    $('#rgList').addEventListener('click', e => { const o = e.target.closest('.rg__opt'); if (!o) return; rgList(false); $('#rgBtn').focus({ preventScroll: true }); rgSelect(o.dataset.code); });
+    $('#rgBar').addEventListener('click', e => { const a = e.target.closest('.ds__arr'); if (!a) return; const o = rgOrder(), k = o.indexOf(st.rg); rgSelect(o[(k + +a.dataset.d + o.length) % o.length]); });
+    $('#rgSel').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#rgList').hidden) { rgList(false); $('#rgBtn').focus(); } });
+    document.addEventListener('click', e => { if (!e.target.closest('#rgSel')) rgList(false); });
+    $('#rgRank').addEventListener('click', e => { const r = e.target.closest('.rg__row'); if (r) rgSelect(r.dataset.code); });
+    $('#rgNone').addEventListener('click', e => { const b = e.target.closest('[data-code]'); if (b) rgSelect(b.dataset.code); });
+    const cols = $('#rgPay');
+    cols.addEventListener('click', e => { const b = e.target.closest('.rg__cols button'); if (!b) return; st.rgMon = +b.dataset.m; $$('.rg__cols button', cols).forEach(x => x.setAttribute('aria-pressed', String(x === b))); rgRead(st.rgMon); });
+    cols.addEventListener('pointerover', e => { const b = e.target.closest('.rg__cols button'); if (b && e.pointerType === 'mouse') rgRead(+b.dataset.m); });
+    cols.addEventListener('pointerleave', () => rgRead(st.rgMon));
+  }
   const QS_IC = ['<rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 11l1.6 1.6L13 9.8M8.5 16.5h7"/>', '<path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/>', '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3M11 8v3.5M11 14h.01"/>', '<path d="M12 3 5 6v5.5c0 4.4 2.9 7.8 7 9.5 4.1-1.7 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.2 10"/>'];
   function renderSteps() {
     $('#qStepList').innerHTML = QS_IC.map((ic, i) => `<li style="--i:${i}"><span class="steps__ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ic}</svg></span><h4>${t('qs_' + (i + 1))}</h4><p>${t('qs_' + (i + 1) + 't')}</p></li>`).join('');
@@ -1504,7 +1596,7 @@
     });
   }
   function exportPrep() {
-    $$('.reveal, .kpis, .recips, .facts, .qsum, .risks, .ea__facts, .ea__year').forEach(el => {
+    $$('.reveal, .kpis, .recips, .facts, .qsum, .risks, .ea__facts, .ea__year, .rg__body').forEach(el => {
       el.classList.add('is-in');
       $$('.frows, .bars, .cmp, .mcols', el).forEach(x => x.classList.add('is-in'));
       if (el.matches('.risks, .acclist')) growBars(el);
@@ -1541,7 +1633,7 @@
         if (el.matches('.bars')) el.classList.add('is-in');
       }
     }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
-    $$('.reveal, .kpis, .recips, .facts, .qsum, .risks, .ea__facts, .ea__year').forEach(el => io.observe(el));
+    $$('.reveal, .kpis, .recips, .facts, .qsum, .risks, .ea__facts, .ea__year, .rg__body').forEach(el => io.observe(el));
 
     const cio = new IntersectionObserver(entries => {
       for (const e of entries) {
@@ -1961,7 +2053,7 @@
     renderKpis(); renderPeople(); renderMonths(); renderPayKpis(false); renderAccList(); renderAccDetail(false); renderHol(false); renderSaving(); renderFees(); renderIncome(); renderRisks(false); tlRender();
     renderFlowTabs(); renderFlows(false); renderGrowthText();
     renderChannels(); renderMetricTabs(); renderTable(); renderPicker(); renderDossier(false); renderMix(false); renderFin(); renderStaff();
-    renderQuality(); renderOsms(); renderNz(false); renderEast(); renderSteps(); mapPeriod();
+    renderQuality(); renderOsms(); renderNz(false); renderEast(); renderRegion(); renderSteps(); mapPeriod();
   }
   function bindLang() {
     $('.lang').addEventListener('click', e => {
@@ -1989,7 +2081,7 @@
   scrollTo(0, 0);
   buildDossier();
   renderAll();
-  bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz(); bindPicker(); bindRisks(); bindAtlas();
+  bindNav(); bindLang(); bindTable(); bindTimelapse(); bindNz(); bindPicker(); bindRegion(); bindRisks(); bindAtlas();
   if (!EXPORT) bindDownload();
   // если стоит экран входа — анимации появления запускаем только после ввода кода
   (window.SB_GATE || Promise.resolve()).then(observe);
