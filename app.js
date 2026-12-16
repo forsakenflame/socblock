@@ -688,6 +688,40 @@
   }
 
 
+  /* ---------- 0. Получатели пенсий и пособий (отчёт за 1 полугодие 2026, data-recip.js) ---------- */
+  const PP_KINDS = ['pens', 'gsp', 'sgp', 'force'];
+  function renderPeople() {
+    const R = window.RECIP; if (!R || !has('#ppAll')) return;
+    const PPC = { pens: COL.accent, gsp: COL.sky, sgp: COL.violet, force: COL.gold };
+    const all = PP_KINDS.reduce((s, k) => s + R[k].n, 0), ppl = v => n(v) + ' ' + t('pp_ppl_s');
+    $('#ppAll').innerHTML = `<span>${t('pp_all')}</span><b>${num(all)}</b><small>${t('pp_all_note')}</small>
+      <span class="pp__stack" aria-hidden="true">${PP_KINDS.map(k => `<i style="--w:${R[k].n / all};--c:${PPC[k]}"></i>`).join('')}</span>`;
+    $('#ppKinds').innerHTML = PP_KINDS.map(k => `<div class="ppk" style="--c:${PPC[k]}">
+        <span class="ppk__name">${t('pp_k_' + k)}</span><b>${num(R[k].n)}</b>
+        <span class="ppk__avg">${t('pp_avg', { v: n(R[k].avg) })}</span>
+        <small>${t('pp_share', { p: pct(R[k].n / all * 100) })}${R[k].new ? '<br>' + t('pp_new', { v: n(R[k].new[0]) }) : ''}</small></div>`).join('');
+    const P = R.pens, G = R.gsp, S = R.sgp;
+    $('#ppFacts').innerHTML = [
+      [num(Math.round(P.women / P.n * 100), { suf: '%' }), 'pp_f_women', ppl(P.women)],
+      [num(Math.round(P.rural / P.n * 100), { suf: '%' }), 'pp_f_rural', ppl(P.rural)],
+      [num(P.mnogo[0]), 'pp_f_mnogo', t('pp_f_mnogo_n', { a: n(P.mnogo[1]), k: n(P.mnogo[2]) })],
+      [num(S.vov[0]), 'pp_f_vov', t('pp_f_vov_n', { v: n(S.vov[1]) })]
+    ].map(([b, k, sm], i) => `<div class="fact" style="--i:${i}"><b>${b}</b><span>${t(k)}</span><small>${sm}</small></div>`).join('');
+    armCounters($('#ppAll')); armCounters($('#ppKinds')); armCounters($('#ppFacts'));
+    const bars = (rows, c) => `<ol class="bars">${rows.map(([name, v, sub, w], i) =>
+      `<li class="bar-row" style="--i:${i};--c:${c}"><span class="bar-row__name">${name}</span><span class="bar-row__v">${sub ? `<small>${sub}</small>` : ''}${v}</span><span class="bar-row__track"><i style="--w:${Math.max(w, .012)}"></i></span></li>`).join('')}</ol>`;
+    const head = (k, note) => `<div class="panel__head"><h3>${t(k)}</h3><span>${t(note)}</span></div>`;
+    const mx = (a, i) => Math.max(...a.map(x => x[i]));
+    $('#ppStazh').innerHTML = head('pp_st_title', 'pp_st_note') +
+      bars(P.stazh.map(([id, c, a]) => [t('pp_st_' + id), n(a) + ' ₸', ppl(c), a / mx(P.stazh, 2)]), PPC.pens);
+    $('#ppDis').innerHTML = head('pp_dis_title', 'pp_dis_note') +
+      bars(G.groups.map(([id, c]) => [t('pp_g_' + id), n(c), pct(c / G.dis * 100), c / mx(G.groups, 1)]), PPC.gsp);
+    $('#ppLoss').innerHTML = head('pp_loss_title', 'pp_loss_note') +
+      bars(G.deps.map(([k, c, a]) => [t('pp_dep' + k), n(a) + ' ₸', ppl(c), a / mx(G.deps, 2)]), PPC.gsp);
+    $('#ppSp').innerHTML = head('pp_sp_title', 'pp_sp_note') +
+      bars(S.cats.map(([id, c]) => [t('pp_sp_' + id), n(c), '', c / mx(S.cats, 1)]), PPC.sgp);
+  }
+
   /* ---------- 1б. Выплаты филиала (данные портала ЦФ) ---------- */
   const PD = window.PAYD, ACC_IDS = Object.keys(PD.acc), LASTM = PD.months - 1;
   const ACC_COL = { rb: COL.accent, enpf: COL.sky, gfss: COL.violet, asp: COL.coral, esobes: COL.gold, ssv: '#5fd4c4', uip: '#93aba1' };
@@ -1627,6 +1661,23 @@
       ]
     }], [60, 18]));
 
+    // 1а. Получатели пенсий и пособий
+    if (window.RECIP && has('#ppAll')) {
+      const R = window.RECIP, P = R.pens, G = R.gsp, S = R.sgp, all = PP_KINDS.reduce((s, k) => s + R[k].n, 0);
+      out.push(sheet(t('xl_sh_people'), plain('pp_title'), [
+        { title: t('pp_xl_all'), note: t('pp_all_note'), head: [t('xl_cat'), t('xl_ppl'), t('pp_xl_avg'), t('col_share'), t('pp_xl_new')], fmt: ['t', 'i', 'i', 'p', 'i'],
+          rows: PP_KINDS.map(k => [t('pp_k_' + k), R[k].n, R[k].avg, share(R[k].n, all), R[k].new ? R[k].new[0] : '']), total: [t('total'), all, '', '', ''] },
+        { title: t('pp_st_title'), head: [t('pp_xl_stazh'), t('xl_ppl'), t('pp_xl_avg')], fmt: ['t', 'i', 'i'], rows: P.stazh.map(([id, c, a]) => [cap(t('pp_st_' + id)), c, a]) },
+        { title: t('pp_dis_title'), head: [t('xl_cat'), t('xl_ppl'), t('col_share')], fmt: ['t', 'i', 'p'], rows: G.groups.map(([id, c]) => [cap(t('pp_g_' + id)), c, share(c, G.dis)]), total: [t('total'), G.dis, ''] },
+        { title: t('pp_loss_title'), head: [t('pp_xl_deps'), t('xl_ppl'), t('pp_xl_avg')], fmt: ['t', 'i', 'i'], rows: G.deps.map(([k, c, a]) => [t('pp_dep' + k), c, a]) },
+        { title: t('pp_sp_title'), head: [t('xl_cat'), t('xl_ppl')], fmt: ['t', 'i'], rows: S.cats.map(([id, c]) => [t('pp_sp_' + id), c]), total: [t('total'), S.n] },
+        { title: t('pp_xl_more'), head: [t('xl_ind'), t('xl_val')], fmt: ['t', 'i'], rows: [
+          [t('pp_xl_women'), P.women], [t('pp_xl_rural'), P.rural], [t('pp_xl_min'), P.min], [t('pp_xl_lgot'), P.lgot],
+          [t('pp_xl_mnogo'), P.mnogo[0]], [t('pp_xl_altyn'), P.mnogo[1]], [t('pp_xl_kumis'), P.mnogo[2]],
+          [t('pp_xl_vov'), S.vov[0]], [t('pp_xl_vovdis'), S.vov[1]]] }
+      ], [58, 18, 18, 14, 22]));
+    }
+
     // 2. Выплаты по месяцам
     const AS = k => lbl(window.ACC, k + '_s');
     const accHead = [t('xl_month'), ...ACC_IDS.map(AS), t('total')], accFmt = ['t', ...ACC_IDS.map(() => 'i'), 'i'];
@@ -1907,7 +1958,7 @@
   /* ---------- Язык ---------- */
   function renderAll() {
     applyI18n();
-    renderKpis(); renderMonths(); renderPayKpis(false); renderAccList(); renderAccDetail(false); renderHol(false); renderSaving(); renderFees(); renderIncome(); renderRisks(false); tlRender();
+    renderKpis(); renderPeople(); renderMonths(); renderPayKpis(false); renderAccList(); renderAccDetail(false); renderHol(false); renderSaving(); renderFees(); renderIncome(); renderRisks(false); tlRender();
     renderFlowTabs(); renderFlows(false); renderGrowthText();
     renderChannels(); renderMetricTabs(); renderTable(); renderPicker(); renderDossier(false); renderMix(false); renderFin(); renderStaff();
     renderQuality(); renderOsms(); renderNz(false); renderEast(); renderSteps(); mapPeriod();
