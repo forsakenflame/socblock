@@ -935,12 +935,17 @@
   });
   const narrow = matchMedia('(max-width: 860px)');
   /* На телефоне карточка раскрывается прямо под нажатой датой, на компьютере — под графиком */
+  // 16.12.2026 блоки «Памятные даты», «Доходы за услуги», «Выплаты МИО» и «Выгода от объединения» убраны с сайта;
+  // код оставлен: если вернуть их разметку (socblock-removed/blocks.html), они снова заработают и попадут в Excel
+  const has = sel => !!document.querySelector(sel);
   function placeHolCard() {
+    if (!has('.hol')) return;
     const card = $('#holCard'), cur = $('.hcol[aria-selected="true"]', $('#holCols'));
     if (narrow.matches && cur) cur.after(card); else $('.hol').appendChild(card);
   }
   narrow.addEventListener('change', placeHolCard);
   function renderHol(animate) {
+    if (!has('.hol')) return;
     $('.hol').appendChild($('#holCard'));
     const tot = HOL.reduce((a, x) => a + x.s, 0), cnt = HOL.reduce((a, x) => a + x.c, 0), max = Math.max(...HOL.map(x => x.s)), m = tg(tot);
     $('#holTot').innerHTML = `${num(m.v, { dec: m.dec })}<small>${m.u}</small>`;
@@ -1002,6 +1007,7 @@
   }
 
   function renderSaving() {
+    if (!has('.saving')) return;
     const save = PD.econ.reduce((a, r) => a + r[1], 0), m = tg(save), [out, pay] = window.FEES.merge;
     $('#saveTot').innerHTML = `${num(m.v, { dec: m.dec })}<small>${m.u}</small>`;
     const bar = (cls, v, l) => `<div class="mg mg--${cls}" style="--w:${v / out}"><span>${l}</span><b>${num(v / 1e6, { dec: 1 })}<small>${t('mln')}</small></b><i></i></div>`;
@@ -1038,6 +1044,7 @@
 
   /* ---------- Доходы и план: январь–ноябрь ---------- */
   function renderIncome() {
+    if (!has('.income')) return;
     const I = window.INCOME, m = tg(I.fact), p = I.fact / I.plan;
     $('#incTot').innerHTML = `${num(m.v, { dec: m.dec })}<small>${m.u}</small>`;
     $('#incLeft').innerHTML = t('inc_left', { a: tgs(I.plan - I.fact), b: tgs(I.fact / I.months) });
@@ -1167,6 +1174,7 @@
     $('#netList').innerHTML = F.net.map(([k, pl, fa], i) => planRow(i, t('inc_' + k), pl, fa, SRC_COL[k], true)).join('') +
       `<li class="cmp__tot"><span class="cmp__n">${t('total')}</span>${planV(nP, nF, true)}</li>`;
     // выплаты МИО
+    if (has('.mio')) {
     const M = F.mio, bc = M.banks.filter(b => b[1] > 0), cnt = S(bc, 1), sum = S(M.kinds, 2), fee = S(bc, 3), con = S(bc, 4);
     $('#mioTot').innerHTML = big(sum);
     $('#mioLead').innerHTML = t('mio_lead', { c: `<b>${cnts(cnt)}</b>`, f: `<b>${tgs(fee)}</b>`, p: pct(fee / sum * 100, 2) });
@@ -1189,6 +1197,7 @@
       mb.textContent = open ? t('collapse') : t('bk_more', { n: rest.length, p: pct(rc / cnt * 100) }); if (open) requestAnimationFrame(() => o.classList.add('is-in')); };
     requestAnimationFrame(() => $('#mioBanks').classList.add('is-in'));
     armCounters($('.mio'));
+    }
     if (charts.wf) charts.wf.setOption(wfOption());
     if (charts.incm) charts.incm.setOption(incmOption());
   }
@@ -1660,12 +1669,13 @@
     // 5. Банки и памятные даты
     const bkR = ACC_IDS.flatMap(k => PD.acc[k].banks.map(([nm, arr]) => [AS(k), bankName(nm), ...MS.map((_, m) => arr[m] || 0)]))
       .filter(r => sum(r.slice(2)) > 0).map(r => [...r, sum(r.slice(2))]);
-    out.push(sheet(t('xl_sh_banks'), t('xl_sh_banks'), [
+    const shB = has('.hol') ? t('xl_sh_banks') : t('xl_sh_banks_only');
+    out.push(sheet(shB, shB, [
       { title: t('xl_banks'), head: [t('xl_acc'), t('col_bank'), ...MS, t('total')], fmt: ['t', 't', ...MS.map(() => 'i'), 'i'], rows: bkR },
-      { title: t('hol_title'), head: [t('xl_date'), t('xl_event'), t('xl_pays'), t('xl_sum_t'), ...MS], fmt: ['t', 't', 'i', 'i', ...MS.map(() => 'i')],
+      has('.hol') && { title: t('hol_title'), head: [t('xl_date'), t('xl_event'), t('xl_pays'), t('xl_sum_t'), ...MS], fmt: ['t', 't', 'i', 'i', ...MS.map(() => 'i')],
         rows: HOL.map(x => [window.HOLS[x.id].d[st.lang], window.HOLS[x.id].n[st.lang], x.c, x.s, ...MS.map((_, m) => x.sum[m] || 0)]),
         total: [t('total'), '', sum(HOL.map(x => x.c)), sum(HOL.map(x => x.s)), ...MS.map((_, m) => sum(HOL.map(x => x.sum[m])))] }
-    ], [16, 44, ...MS.map(() => 20), 23]));
+    ].filter(Boolean), [16, 44, ...MS.map(() => 20), 23]));
 
     // 6. Потоки
     out.push(sheet(t('nav_flows'), plain('flows_title'), [
@@ -1698,29 +1708,30 @@
       { title: t('cost_title'), head: [t('xl_item'), t('xl_plan_t'), t('xl_fact_t'), t('xl_exec')], fmt: ['t', 'i', 'i', 'p'], rows: plR(F.cost, 'cost_'), total: plT(F.cost) },
       { title: t('net_title'), head: planHead, fmt: ['t', 'i', 'i', 'p'], rows: plR(F.net, 'inc_'), total: plT(F.net) },
       { title: t('incm_title') + ', ₸', head: [t('xl_month'), ...Object.keys(src).map(k => t('inc_' + k)), t('total')], fmt: ['t', 'i', 'i', 'i', 'i', 'i'], rows: incR, total: colTot(incR) },
-      { title: t('mio_title'), head: [t('xl_kind'), t('xl_pays'), t('xl_sum_t'), t('col_share')], fmt: ['t', 'i', 'i', 'p'],
+      ...(has('.mio') ? [{ title: t('mio_title'), head: [t('xl_kind'), t('xl_pays'), t('xl_sum_t'), t('col_share')], fmt: ['t', 'i', 'i', 'p'],
         rows: F.mio.kinds.map(([k, c, v]) => [t('mk_' + k), c, v, share(v, sum(F.mio.kinds.map(x => x[2])))]),
         total: [t('total'), sum(F.mio.kinds.map(x => x[1])), sum(F.mio.kinds.map(x => x[2])), 1] },
       { title: `${t('mio_title')}: ${t('xl_by_banks')}`, head: [t('col_bank'), t('xl_pays'), t('xl_sum_t'), t('xl_fee_t'), t('xl_con')], fmt: ['t', 'i', 'i', 'i', 'i'],
         rows: mb.map(([nm, c, v, f, k]) => [bankName(nm), c, v, f, k || '—']), total: [t('total'), sum(mb.map(b => b[1])), sum(mb.map(b => b[2])), sum(mb.map(b => b[3])), sum(mb.map(b => b[4]))] },
       { title: t('mio_ways'), head: [t('xl_way'), t('xl_pays'), t('col_share')], fmt: ['t', 'i', 'p'],
-        rows: F.mio.ways.map(([k, c]) => [t('mw_' + k), c, share(c, sum(F.mio.ways.map(x => x[1])))]), total: [t('total'), sum(F.mio.ways.map(x => x[1])), 1] }
+        rows: F.mio.ways.map(([k, c]) => [t('mw_' + k), c, share(c, sum(F.mio.ways.map(x => x[1])))]), total: [t('total'), sum(F.mio.ways.map(x => x[1])), 1] }] : [])
     ], [46, 20, 20, 20, 20, 20]));
 
     // 9. Комиссии банкам, экономия, доходы за услуги
     const FE = window.FEES, I = window.INCOME, hs = sum(FE.home.map(h => h[1]));
     const svR = PD.econ.map((r, m) => [cap(mon(m)), r[1]]);
-    out.push(sheet(t('xl_sh_fees'), t('fee_title'), [
+    const shF = has('.saving') || has('.income') ? t('xl_sh_fees') : t('fee_title');
+    out.push(sheet(shF, t('fee_title'), [
       { title: t('fee_title'), head: [t('col_bank'), t('xl_pays'), t('xl_fee_t')], fmt: ['t', 'i', 'i'],
         rows: FE.banks.map(([nm, c, v]) => [bankName(nm), c, v || 0]), total: [t('total'), FE.cnt, FE.sum] },
       { title: t('fee_ways'), head: [t('xl_way'), t('xl_pays'), t('xl_tariff')], fmt: ['t', 'i', 'd2'], rows: FE.ways.map(([id, c, tr]) => [t('way_' + id), c, tr]) },
       { title: t('home_title', { n: n(hs) }), head: [t('xl_where'), t('xl_pays'), t('col_share')], fmt: ['t', 'i', 'p'],
         rows: FE.home.map(([id, c]) => [t('home_' + id), c, share(c, hs)]), total: [t('total'), hs, 1] },
-      { title: t('save_title'), head: [t('xl_ind'), t('xl_val')], fmt: ['t', 'i'], rows: [[t('mg_out'), FE.merge[0]], [t('mg_pay'), FE.merge[1]]] },
-      { title: t('xl_save_m'), head: [t('xl_month'), t('xl_sum_t')], fmt: ['t', 'i'], rows: svR, total: colTot(svR) },
-      { title: t('inc_title'), head: planHead, fmt: ['t', 'i', 'i', 'p'], rows: I.src.map(([id, v, pl]) => [t('inc_' + id), pl, v, share(v, pl)]),
+      ...(has('.saving') ? [{ title: t('save_title'), head: [t('xl_ind'), t('xl_val')], fmt: ['t', 'i'], rows: [[t('mg_out'), FE.merge[0]], [t('mg_pay'), FE.merge[1]]] },
+      { title: t('xl_save_m'), head: [t('xl_month'), t('xl_sum_t')], fmt: ['t', 'i'], rows: svR, total: colTot(svR) }] : []),
+      has('.income') && { title: t('inc_title'), head: planHead, fmt: ['t', 'i', 'i', 'p'], rows: I.src.map(([id, v, pl]) => [t('inc_' + id), pl, v, share(v, pl)]),
         total: [t('total'), I.plan, I.fact, share(I.fact, I.plan)] }
-    ], [44, 20, 20, 14]));
+    ].filter(Boolean), [44, 20, 20, 14]));
 
     // 10. Назначения
     const hid = t('xl_hidden');
